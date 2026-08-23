@@ -1,0 +1,27 @@
+{
+  "name": "@adobe-mcp/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "MCP server exposing the Lightroom photo library: photos, people, places, outings",
+  "bin": { "adobe-mcp": "src/index.ts" },
+  "scripts": {
+    "build-index": "tsx src/cli.ts build",
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.20.0",
+    "@msgpack/msgpack": "^3.1.2",
+    "better-sqlite3": "^12.4.1",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^24.7.0",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}

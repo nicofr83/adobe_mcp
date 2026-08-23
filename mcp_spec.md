@@ -63,10 +63,21 @@ albums in this shape, 73 have `NN ≤ 12` and 62 have `NN` between 13 and 53 —
 number alone is not enough, and guessing "month if ≤ 12" would mislabel an unknown
 share of the 73.
 
-**Settle it against the photos.** Every album's assets carry a `captureDate`. If the
-album's photos all fall in month `NN`, the number is a month. If they spread across
-the year, it is a week or a sequence number. Record which rule fired, so a caller can
-tell a parsed month from an inferred one.
+**Settle it against the photos — but only when the photos can be trusted.** Half
+this library is scanned film, and a scan carries the date it was scanned, not the
+date it was taken: `1992-08 Empuria Brava` holds photos stamped **2013-12-29**.
+Letting those dates vote rejected the month in **70 of 73** candidate albums, which
+means the folder name a person wrote was being overruled by a scanner's clock.
+
+So a capture date only gets a say when its **year matches the folder's**:
+
+- same-year dates that agree → `folder-month`, confirmed
+- same-year dates that disagree → the number is a week or trip number
+- no same-year dates at all → the folder is the only witness, and `NN ≤ 12` is taken
+  as a month, marked `folder-month-assumed`
+
+Measured on this library: 7 confirmed, 57 assumed, 79 left as sequences — 64 albums
+with a usable month, against 5 under the naive rule.
 
 Parsing yields, per photo:
 

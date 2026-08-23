@@ -165,6 +165,8 @@ no numbers.
   - `phase_1/extractor`, 99 tests. `npm run plan` writes manifests,
     `npm run sample [limit] [folder]` validates one folder, `npm run apply`
     executes (resumable, `--retry-failed`).
-- Phase 2 (MCP) — specified in `mcp_spec.md`, not implemented. It reads the cloud
+- Phase 2 (MCP) — **implemented** in `mcp/` (23 tests). `npm run build-index` builds
+  the derived SQLite index (87 MB, 42 913 photos); the server runs over stdio and is
+  registered in `.mcp.json`. Specified in `mcp_spec.md`. It reads the cloud
   catalog, the face index and the Classic catalog together, joined on file path
   through `manifests/export.jsonl`.

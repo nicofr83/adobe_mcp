@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "adobe-lightroom": {
+      "type": "stdio",
+      "command": "/Users/nico/projects/adobe_mcp/mcp/node_modules/.bin/tsx",
+      "args": [
+        "/Users/nico/projects/adobe_mcp/mcp/src/index.ts"
+      ],
+      "env": {}
+    }
+  }
+}
