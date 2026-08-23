@@ -1,0 +1,166 @@
+# adobe_mcp
+
+Two-phase project around a personal Adobe Lightroom photo library.
+
+- **Phase 1** — get every photo out of the Lightroom cloud library and into a
+  local Lightroom Classic catalog on an external drive, preserving the cloud's
+  two-level album hierarchy on disk and every piece of metadata.
+- **Phase 2** — an MCP server exposing those photos and their metadata to a
+  model. **On hold** until Phase 1 is running.
+
+Docs and code are written in English. Conversation is French.
+
+## Repository layout
+
+```
+CLAUDE.md            this file — project context, kept current
+mcp_spec.md          MCP server specification (ON HOLD)
+phase_1/
+  specif.md          Phase 1 specification
+  extractor/         Phase 1 tooling (TypeScript)
+mcp/                 MCP server code ONLY — no .md files in this directory
+```
+
+`mcp/` holds nothing but code. Any MCP documentation goes in `mcp_spec.md`.
+
+## Verified environment
+
+Measured on 2026-08-23, not assumed. Re-measure before trusting.
+
+| Fact | Value |
+|---|---|
+| Lightroom installed | Adobe Lightroom (cloud) **9.5** at `/Applications/Adobe Lightroom CC/` |
+| Lightroom Classic | not installed yet |
+| Cloud catalog | `~/Pictures/Lightroom Library.lrlibrary/78a4fe90b30e4a6fb1ee85c59b0c8d61/` — 6.5 GB (catalog, previews, faces) |
+| Cloud **originals** | `/Volumes/OWC Envoy Ultra/Pictures/lightroom/cache/Lightroom CC/78a4fe90b30e4a6fb1ee85c59b0c8d61/originals` — 144 GB, 42 234 files |
+| Internal disk free | 68 GiB of 926 GiB |
+| Target volume | `/Volumes/OWC Envoy Ultra` — APFS, 733 GiB free |
+| Target root | `/Volumes/OWC Envoy Ultra/Pictures/lightroom` (holds `cache/` already) |
+| exiftool | 13.55 |
+
+The originals were relocated to the external volume on 2026-08-23 by changing
+Lightroom's Local Storage preference. **Source and export target now sit on the
+same APFS volume**, so the export can use copy-on-write clones (`cp -c`,
+`clonefile`) instead of real copies — near-zero bytes, near-instant, and the two
+files diverge on write so metadata embedding never touches Lightroom's cache.
+
+## The cloud catalog (`Managed Catalog.mcat`)
+
+Reverse-engineered; Adobe documents none of this. Treat as **read-only** and
+re-verify after any Lightroom update.
+
+- SQLite, 1.6 GB, but a **document store**, not a relational schema:
+  `docs` / `revs` / `labels` / `localDocs` / `schemaVersion`.
+- `docs(fullDocId, winningRevSequence, type, subtype, deleted)` joins to
+  `revs(sequence, content)`. The live document is the rev whose `sequence`
+  equals the doc's `winningRevSequence`.
+- `revs.content` is **MessagePack**. SQLite reports it under TEXT storage
+  class, so drivers hand back a mangled string. Read it as
+  `hex(r.content)` and rebuild with `Buffer.from(hex, 'hex')` before decoding.
+- `fullDocId` is namespaced; the usable id is the segment after the last `/`.
+
+Document census (`deleted = 0`):
+
+| type / subtype | count |
+|---|---|
+| `asset/image` | 42 825 |
+| `asset/video` | 40 |
+| `asset/person` | 8 726 |
+| `album/collection` | 682 |
+| `album/collection_set` | 32 |
+| `album/topic` | 15 |
+| `album_asset` | 89 047 |
+| `version/edit` | 1 124 |
+| `stack_asset` | 432 |
+
+### Asset documents
+
+Fields present on `asset/image`, with the number of assets carrying each:
+
+`captureDate` 42 825 · `xmp` 42 825 · `importSource` 42 825 · `develop` 42 825 ·
+`aesthetics` 42 514 · `autoTags` 29 127 · `ratings` 23 338 · `reviews` 22 500 ·
+`location` 18 308
+
+`xmp` namespaces: `tiff` 42 825 · `xmp` 37 148 · `exif` 35 394 ·
+`photoshop` 34 981 · `dng` 32 358 · `aux` 24 493 · `mwg-rs` 16 036 (face
+regions) · `dc` 14 013 (keywords/title) · `iptcCore` 632.
+
+`location` is already reverse-geocoded by Adobe — it carries `city`, `state`,
+`country`, `isoCountryCode`, `sublocation` alongside lat/long/altitude.
+`develop.xmpCameraRaw` holds the complete `crs:` XMP block. The cache stores
+**unedited originals only** — the edited look lives in these develop settings and
+is re-rendered by whatever application reads them.
+
+### People — the linkage spans two files
+
+Getting a name onto a face takes **three hops across two SQLite files**, and the
+obvious one-hop guess silently yields zero names for all 32 723 regions:
+
+1. `asset.xmp['mwg-rs'].Regions.RegionList` is keyed by **face id** — not person id.
+2. `Managed Catalog.wfindex`, a second SQLite file beside the catalog, has
+   `faces(docId, faceId, assetId, personId, x_axis, y_axis, width, height)`.
+3. `personId` joins to an `asset/person` document in the main catalog, whose `name`
+   is set for 396 of 8 686 clusters.
+
+Region keys match no field of any person document — not `id`, not `primary`, not
+`cover.id`. Skipping `wfindex` is not a partial answer, it is no answer.
+
+Yield: **13 619 named faces over 9 729 photos, 351 distinct people.** The rest are
+anonymous clusters, worth nothing in Lightroom Classic's People view.
+
+`wfindex` holds more than faces: `keywords`, `ratings`, `reviews`, `albums`, and
+`localStatusAndOzStatus(hasLocalOriginal, needsOriginalDownload, …)` — the
+authoritative answer to which originals are actually on disk.
+
+### Original file paths
+
+Originals live at `<local storage root>/originals/YYYY/YYYY-MM-DD/<importSource.fileName>`,
+where the local storage root follows Lightroom's Local Storage preference and is
+currently on the external volume (see above). `YYYY-MM-DD` is the date part of
+`captureDate` in its **stored offset** — do not convert to UTC. The rule resolves 42 762 of 42 825 assets (99.85 %). The 63
+misses are assets not yet downloaded from the cloud.
+
+`previews/` and `proxies/` are content-addressed (`previews/<2 chars>/<hash>`)
+with no readable names and no extension.
+
+### Album hierarchy
+
+Exactly two levels, matching the cloud UI: `collection_set` (folder) contains
+`collection` (album). Parent link is `doc.parent.id`.
+
+- 32 sets: 30 at root, 2 nested inside another set.
+- 682 albums: 659 with a parent, 23 at root, 36 sitting two sets deep.
+- Membership is many-to-many: 29 749 assets belong to 2+ albums (max 4),
+  8 393 to exactly one, 4 723 to none.
+- The root albums are catch-alls that would swamp any folder layout:
+  `all pics` 22 920, `2 August 2022 21:25` 21 579, `Nico Iphone` 10 237,
+  `Nico Ipad` 5 373.
+- Only `topic` and `cluster` albums are Lightroom-generated. **`hideInOrganize`
+  and `story` are not** — the first means "hidden from the Organize view", the
+  second means "a web gallery is configured", and a person sets both on their own
+  albums. Treating them as generated drops 23 878 memberships along with albums
+  named `1970 -> 1979` and `Importants`.
+
+## Conventions
+
+- TypeScript strict, no `any` outside external untyped data.
+- Tests colocated (`foo.ts` → `foo.test.ts`), Vitest.
+- Never write to the Lightroom cloud bundle. Snapshot the catalog, read the copy.
+- Never run the extractor while Adobe Lightroom is open.
+
+## Keeping this file current
+
+Update on every phase transition and whenever a measured number above stops
+being true. Numbers here carry a measurement date; stale numbers are worse than
+no numbers.
+
+## Status
+
+- Phase 1 — **export done, 2026-08-23.** 42 910 photos exported, 3 failed, 62
+  skipped; 141 GB, 679 folders, 12 minutes. Verified: every expected file present,
+  folder tree matching `albums.json`, no source altered. Awaiting the Lightroom
+  Classic import.
+  - `phase_1/extractor`, 99 tests. `npm run plan` writes manifests,
+    `npm run sample [limit] [folder]` validates one folder, `npm run apply`
+    executes (resumable, `--retry-failed`).
+- Phase 2 (MCP) — on hold, see `mcp_spec.md`.

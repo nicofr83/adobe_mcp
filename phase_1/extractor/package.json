@@ -1,0 +1,27 @@
+{
+  "name": "@adobe-mcp/phase1-extractor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Plans and applies the export of the Lightroom cloud library to a Lightroom Classic folder tree",
+  "scripts": {
+    "plan": "tsx src/cli.ts plan",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:cov": "vitest run --coverage",
+    "sample": "tsx src/cli.ts sample",
+    "apply": "tsx src/cli.ts apply"
+  },
+  "dependencies": {
+    "@msgpack/msgpack": "^3.1.2",
+    "better-sqlite3": "^12.4.1"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^24.7.0",
+    "@vitest/coverage-v8": "^3.2.4",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}
