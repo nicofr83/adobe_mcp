@@ -159,8 +159,12 @@ no numbers.
 - Phase 1 — **export done, 2026-08-23.** 42 910 photos exported, 3 failed, 62
   skipped; 141 GB, 679 folders, 12 minutes. Verified: every expected file present,
   folder tree matching `albums.json`, no source altered. Awaiting the Lightroom
-  Classic import.
+  Classic import — **done**: 42 836 of 42 910 photos, 679/679 folders, keyword
+  hierarchies intact. 151 photos absent by path (54 real duplicates, 97 to recover
+  with `Library > Synchronize Folder`).
   - `phase_1/extractor`, 99 tests. `npm run plan` writes manifests,
     `npm run sample [limit] [folder]` validates one folder, `npm run apply`
     executes (resumable, `--retry-failed`).
-- Phase 2 (MCP) — on hold, see `mcp_spec.md`.
+- Phase 2 (MCP) — specified in `mcp_spec.md`, not implemented. It reads the cloud
+  catalog, the face index and the Classic catalog together, joined on file path
+  through `manifests/export.jsonl`.

@@ -10,7 +10,8 @@
     "test": "vitest run",
     "test:cov": "vitest run --coverage",
     "sample": "tsx src/cli.ts sample",
-    "apply": "tsx src/cli.ts apply"
+    "apply": "tsx src/cli.ts apply",
+    "verify": "tsx src/cli.ts verify"
   },
   "dependencies": {
     "@msgpack/msgpack": "^3.1.2",

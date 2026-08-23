@@ -147,7 +147,6 @@ ignored, useful if a file ever needs re-reading.
 | named faces | keyword `People\|<Name>` |
 | every album membership | keyword `Albums\|<Set>\|<Album>` |
 | primary album path | `iptcCore:Location`, so the folder shows in Classic's metadata panel |
-| `aesthetics.score` | `lr:hierarchicalSubject` `Aesthetics\|<bucket>` |
 
 **Hierarchical album keywords are what saves the 89 047 memberships.** The
 folder tree can only express one album per photo; keywords express all of them,
@@ -342,7 +341,40 @@ Two corrections came out of the first run:
 7. After import, select all and `Metadata > Read Metadata from File` if any
    keyword or rating fails to appear.
 
-### Step 7 — Verify
+### Step 7 — Verify — **run 2026-08-23**
+
+`npm run verify` compares the manifest against the Lightroom Classic catalog,
+read through the online backup API so it works while Classic is busy.
+
+| Check | Expected | Found |
+|---|---|---|
+| Folders | 679 | **679** |
+| Photos | 42 910 | 42 836 |
+| Rated above zero | 5 066 | 5 064 |
+| With GPS | 18 057 | 17 859 |
+| With a named face | 9 724 | 8 682 |
+
+Keyword hierarchies arrived intact: 51 sets under `Albums|`, 133 people under
+`People|`, 1 589 tags under `AI|`; 37 067 photos reachable through an album
+keyword, 9 571 through a person, 27 026 through an AI tag.
+
+Comparing path by path rather than by count, **151 exported photos are absent from
+the catalog**:
+
+- **54 are genuine content duplicates** — another copy with the same sha256 did
+  import. Classic's "Don't Import Suspected Duplicates" was right to skip them.
+- **97 have unique content and are genuinely missing**, including the whole of
+  `2019/2019-10-20 décès Dede` (39 photos, zero files catalogued). The files are on
+  disk and readable; Classic simply did not take them.
+
+**Fix: `Library > Synchronize Folder…` on the export root.** It scans for files on
+disk that the catalog lacks and imports them, which is exactly this case.
+
+The GPS and face shortfalls are partly these 151 photos. The remaining face gap is
+expected to close on its own: Classic was still running face detection at 805 % CPU
+when the check ran. Re-run `npm run verify` once it settles.
+
+### Step 7b — Original criteria
 
 - Classic's photo count equals the manifest's done count.
 - The Folders panel matches `albums.json`'s set/album tree.
@@ -390,6 +422,14 @@ no original in Adobe's cloud either.
 Of the 62 assets this export skipped, 2 have `ozHasOriginal = 0` — Adobe does not
 hold them, so they cannot be recovered by any download. The other 60 have no row in
 the index at all.
+
+## Aesthetics scores were promised and never delivered
+
+An earlier version of this document mapped `aesthetics.score` to a keyword. It was
+never implemented, so 42 707 photos carry an Adobe aesthetics score that did not
+reach Classic. The mapping is removed here rather than back-filled: the MCP server
+reads the cloud catalog directly and gets the raw scores, which is better than a
+bucketed keyword. See `mcp_spec.md`.
 
 ## Open questions
 

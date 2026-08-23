@@ -8,6 +8,7 @@ import { buildPlan } from './plan/buildPlan.ts';
 import { renderReport } from './plan/report.ts';
 import { runApplyAll } from './applyAll.ts';
 import { runSample } from './sample.ts';
+import { runVerify } from './verify.ts';
 
 const log = (message: string): void => {
   process.stdout.write(`${message}\n`);
@@ -119,6 +120,9 @@ switch (command) {
   case 'apply':
     await runApplyAll({ retryFailed: process.argv.includes('--retry-failed') });
     break;
+  case 'verify':
+    await runVerify();
+    break;
   case 'sample':
     await runSample(
       process.argv[3] === undefined ? undefined : Number(process.argv[3]),
@@ -127,7 +131,7 @@ switch (command) {
     break;
   default:
     process.stderr.write(
-      'usage: tsx src/cli.ts plan | sample [limit] [folder-substring] | apply [--retry-failed]\n',
+      'usage: tsx src/cli.ts plan | sample [limit] [folder] | apply [--retry-failed] | verify\n',
     );
     process.exit(2);
 }

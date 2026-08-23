@@ -1,56 +1,161 @@
 # MCP server specification
 
-Status: **ON HOLD**. Paused 2026-08-23 by decision — the server gets defined once
-Phase 1 is running, because Phase 1 determines what the server reads.
+Status: **specified, not implemented**. Written 2026-08-23, after Phase 1's export
+and the Lightroom Classic import.
 
-`mcp/` holds the implementation and nothing else. No `.md` files in that
-directory; this file is the MCP's only document.
+`mcp/` holds the implementation and nothing else — no `.md` files in that
+directory. This file is the server's only document.
 
-## Why it is paused
+## Purpose
 
-The server's data source is the open question, and Phase 1 answers it:
+Give a model everything the photo library knows about a picture: who is in it,
+where it was taken, when, which outing it belongs to, how it was rated and edited.
+The library holds 42 910 photos, 351 named people, 679 folders and 89 030 album
+memberships, and the value is in joining those rather than in any one of them.
 
-- **`Managed Catalog.mcat`** (cloud) — already reverse-engineered, see
-  `CLAUDE.md`. Carries data Lightroom Classic never receives: Adobe's AI
-  `autoTags` (29 127 assets), `aesthetics` scores (42 514), reverse-geocoded
-  place names (18 308), face regions (16 036). Undocumented and free to change
-  under any Lightroom update.
-- **`adobe_mcp.lrcat`** (Classic) — relational SQLite, a well-known schema,
-  real file paths, folders and collections. Exists only once Phase 1 completes,
-  and holds only what Phase 1 managed to carry across.
-- **Both**, behind one interface with two adapters.
+## Which catalog it reads: both
 
-Deciding now would mean guessing at how much of the cloud's metadata actually
-survives into Classic. Step 4 of Phase 1 measures exactly that, and the answer
-picks the source.
+Three stores describe the same photos, and each holds something the others do not.
+The server reads all three and joins them, because dropping any one loses data the
+purpose statement asks for.
 
-## Settled already
+| Source | What only it has |
+|---|---|
+| `Managed Catalog.mcat` (cloud) | Adobe aesthetics scores (42 514 photos), **all** 723 784 auto-tags with their 48–98 confidence, stacks, edit versions, `importSource.sha256` |
+| `Managed Catalog.wfindex` (cloud) | `faces(faceId → personId)` — the only path from a face region to a name |
+| `adobe_mcp.lrcat` (Classic) | Whatever the user changes from now on: ratings, keywords, collections, develop edits |
+| `manifests/export.jsonl` | The join key: `assetId` ↔ absolute file path |
 
-- **Stack**: TypeScript on Node, `@modelcontextprotocol/sdk`, stdio transport,
-  strict mode, Vitest with colocated tests.
-- **Read-only.** The server never writes to any Lightroom catalog or to any
-  original file.
-- **Capabilities requested**, from the earlier scoping:
-  - metadata search — date range, camera, lens, ISO/aperture/exposure, place,
-    GPS bounding box, rating, flag, keyword, AI tag, album, person;
-  - image return — base64 for the model, from a **downscaled preview or proxy**,
-    never a 40 MB original;
-  - file paths — absolute paths without the bytes;
-  - stats and aggregates — counts by year, camera, lens, place, and duplicate
-    detection via `importSource.sha256`.
+**The join key is the file path.** Phase 1's manifest maps every cloud `assetId` to
+the exact path the file was written to, and Classic records that same path. Nothing
+else links the two catalogs; there is no shared identifier.
 
-## Architectural constraint carried forward
+Reading Classic alone would lose the aesthetics scores and 80 % of the auto-tags,
+which never crossed the 70-confidence floor Phase 1 applied. Reading the cloud
+catalog alone would miss every edit made in Classic from today on. Neither is
+acceptable for a server whose job is to know as much as possible.
 
-Whatever the source, decoding it per request is not viable — 42 825 MessagePack
-blobs, or a 1.6 GB catalog, on every call. The server builds a **derived SQLite
-index**: relational tables plus FTS5 over keywords, AI tags and place names,
-rebuilt incrementally against a watermark (`revs.sequence` for the cloud
-catalog, `Adobe_images.id_local` / modification time for Classic).
+Precedence when the two disagree on the same field: **Classic wins**, because it
+reflects what the user last did. The cloud catalog fills what Classic never had.
 
-The source catalog stays strictly read-only, and is snapshotted rather than
-opened live, because Lightroom holds it with WAL journaling while running.
+## Folder names carry meaning
 
-## Next step
+Phase 1 wrote photos into `<Set>/<Album>/`, and the album names are not decoration —
+they encode the date and the name of the outing. Measured across the 682 albums:
 
-Resume this document after Phase 1 step 4 (sample validation), when it is known
-which metadata actually survives into Lightroom Classic.
+| Shape | Albums | Example |
+|---|---|---|
+| `YYYY-MM-DD <group>` | 351 | `2015-12-30 zoo` |
+| no date | 137 | `Nico Iphone` |
+| `YYYY-NN <group>` | 135 | `1999-07 Nans les Pins`, `2002-24 TCI` |
+| `YYYY` alone | 47 | `1969` |
+| `YYYY <group>` | 9 | `2015 champs de courses` |
+| `YYYY-MM-DD` alone | 2 | |
+| `YY-MM <group>` | 1 | |
+
+So 545 of 682 albums (80 %) yield a date, and what follows it is the **group name** —
+the outing, trip or event: `zoo`, `Nans les Pins`, `Kite posteLafayette`.
+
+### The `YYYY-NN` ambiguity, and how to settle it
+
+`1999-07 Nans les Pins` means July. `2002-24 TCI` cannot mean month 24. Of the 135
+albums in this shape, 73 have `NN ≤ 12` and 62 have `NN` between 13 and 53 — so the
+number alone is not enough, and guessing "month if ≤ 12" would mislabel an unknown
+share of the 73.
+
+**Settle it against the photos.** Every album's assets carry a `captureDate`. If the
+album's photos all fall in month `NN`, the number is a month. If they spread across
+the year, it is a week or a sequence number. Record which rule fired, so a caller can
+tell a parsed month from an inferred one.
+
+Parsing yields, per photo:
+
+- `year`, `month`, `day` — from the folder when present, else from `captureDate`
+- `group` — the album name with the date prefix stripped
+- `albumPath` — `<Set>/<Album>` as written on disk
+- `dateSource` — `folder-exact` / `folder-month` / `folder-year` / `capture-date`
+
+The three synthetic buckets keep their meaning and must not be parsed as groups:
+`_root/` (photo's only album is a root catch-all), `a_deplacer/<year>` (no user album
+at all), and any album whose name yields no date.
+
+## Derived index
+
+Decoding 42 975 MessagePack payloads per request is not viable, and neither is
+scanning a 514 MB Classic catalog. The server builds its own SQLite index and
+rebuilds it incrementally.
+
+```
+photos(id, path, folder, albumPath, groupName, year, month, day, dateSource,
+       captureDate, rating, flag, width, height, format, fileSize, sha256,
+       aestheticsScore, cameraMake, cameraModel, lens, iso, aperture, shutter,
+       focalLength, latitude, longitude, altitude, city, state, country, countryCode,
+       sublocation, hasDevelop, cloudAssetId, classicImageId)
+people(id, name, photoCount)
+photo_people(photoId, personId, x, y, w, h)     -- normalized face box
+albums(id, path, setName, albumName, groupName, year, month, dateSource, photoCount)
+photo_albums(photoId, albumId)                   -- all 89 030 memberships
+tags(id, name, kind)                             -- kind: user | ai | flag
+photo_tags(photoId, tagId, confidence)           -- confidence null for user tags
+photos_fts(path, groupName, albumPath, city, country, sublocation, people, tags)
+```
+
+`photos_fts` is FTS5 over the text a person would actually search by. `photo_tags`
+keeps the auto-tag **confidence**, which Classic threw away — that is what makes
+"my best beach photos" answerable rather than guessable.
+
+Rebuild watermarks: `revs.sequence` for the cloud catalog, and Classic's
+`Adobe_images.id_local` high-water mark plus the catalog file's mtime.
+
+Both source catalogs are opened **read-only** and through SQLite's online backup API,
+never directly: Lightroom and Lightroom Classic hold them in WAL mode while running,
+and a plain read can see a torn database.
+
+## Tools
+
+| Tool | Arguments | Returns |
+|---|---|---|
+| `search_photos` | any of: `text`, `year`, `month`, `dateFrom`/`dateTo`, `group`, `album`, `person`, `city`, `country`, `bbox`, `camera`, `lens`, `isoMin`/`isoMax`, `ratingMin`, `flag`, `tag`, `tagConfidenceMin`, `aestheticsMin`, `format`; plus `limit`, `offset`, `sort` | paged photo summaries: id, path, date, group, album, people, place, rating |
+| `get_photo` | `id` | everything the index holds for one photo, including face boxes and tag confidences |
+| `get_image` | `id`, `maxEdge` (default 1024) | base64 image — **from a preview or a downscaled render, never the original** |
+| `list_people` | `q?`, `limit?` | named people with photo counts |
+| `list_albums` | `set?`, `year?` | album tree with group names, dates and counts |
+| `list_groups` | `year?` | distinct outing names with date ranges and counts |
+| `list_places` | `level` (`city`/`state`/`country`) | places with counts |
+| `stats` | `by` (`year`/`camera`/`lens`/`country`/`person`/`group`) | counts, plus duplicate detection over `sha256` |
+| `timeline` | `granularity` (`year`/`month`), filters as `search_photos` | counts per bucket |
+
+### Rules the tools follow
+
+- **Read-only.** The server never writes to any Lightroom catalog or to any original
+  file. It writes only its own index.
+- **`get_image` never returns an original.** Originals reach 40 MB; a base64 payload
+  of one would blow the context for no gain. Serve the Lightroom preview where one
+  exists, otherwise downscale on demand and cache the result.
+- **Every photo answer carries its path**, so a caller can act on the real file.
+- **Confidence travels with AI tags.** A tag at 52 and a tag at 95 are not the same
+  claim, and the server must not flatten them into one.
+- **Absent is not zero.** 830 photos have no date, 24 907 have no GPS, 33 181 have no
+  named face. Those fields come back null, never as a default that reads as data.
+
+## Stack
+
+TypeScript on Node, `@modelcontextprotocol/sdk`, stdio transport, strict mode, no
+`any` outside the undocumented Adobe payloads. Vitest with colocated tests. The
+`.mcat` decoding, the `wfindex` face join and the path-resolution rules are already
+solved in `phase_1/extractor/src/catalog/` and `src/domain/` and should be extracted
+rather than rewritten.
+
+Layers, no skipping: `catalog/` (the only code that knows the source files exist) →
+`index/` (build and query the derived SQLite) → `domain/` (photo, person, album,
+group types and the folder-name parser) → `tools/` (MCP surface).
+
+The folder-name parser and the `YYYY-NN` disambiguation are pure functions with unit
+tests covering every shape in the table above — that is where a silent wrong answer
+would be most expensive, because it would mislabel entire outings.
+
+## Not in scope
+
+Editing photos, writing to Lightroom, re-running Phase 1's export, generating new
+renditions beyond downscaling for `get_image`, and anything that depends on Adobe's
+cloud API being reachable. The server works entirely from local files.
