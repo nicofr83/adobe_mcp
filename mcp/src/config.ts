@@ -42,4 +42,7 @@ export const paths = {
   faceSnapshot: (c: Config): string => path.join(c.targetRoot, 'work', 'mcp-faces.wfindex'),
   classicSnapshot: (c: Config): string => path.join(c.targetRoot, 'work', 'mcp-classic.lrcat'),
   previewCache: (c: Config): string => path.join(c.targetRoot, 'work', 'mcp-previews'),
+  contentDb: (c: Config): string => path.join(c.targetRoot, 'work', 'mcp-content.db'),
+  rawDecoded: (c: Config): string => path.join(c.targetRoot, 'work', 'raw-decoded'),
+  thumbScratch: (c: Config): string => path.join(c.targetRoot, 'work', 'content-thumbs'),
 };
