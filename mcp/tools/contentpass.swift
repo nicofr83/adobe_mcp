@@ -1,0 +1,111 @@
+// mcp/tools/contentpass.swift
+// Decode once, emit everything. Reads one JSON request per line, writes one per line.
+import Foundation
+import CoreImage
+import Vision
+
+struct Request: Decodable { let path: String; let thumb: String }
+
+let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+
+/// Renders to a fixed-size RGBA buffer. `width` * `height` * 4 bytes, row-major.
+func render(_ image: CIImage, width: Int, height: Int) -> [UInt8]? {
+    var bytes = [UInt8](repeating: 0, count: width * height * 4)
+    guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+    let scaled = image.transformed(by: CGAffineTransform(
+        scaleX: CGFloat(width) / image.extent.width,
+        y: CGFloat(height) / image.extent.height))
+    bytes.withUnsafeMutableBytes { raw in
+        ciContext.render(scaled,
+                         toBitmap: raw.baseAddress!,
+                         rowBytes: width * 4,
+                         bounds: CGRect(x: 0, y: 0, width: width, height: height),
+                         format: .RGBA8,
+                         colorSpace: space)
+    }
+    return bytes
+}
+
+/// 64-bit difference hash: 9x8 greyscale, one bit per horizontal neighbour comparison.
+func dhash(_ image: CIImage) -> UInt64 {
+    guard let px = render(image, width: 9, height: 8) else { return 0 }
+    var hash: UInt64 = 0
+    var bit = 0
+    for y in 0..<8 {
+        for x in 0..<8 {
+            let l = { (i: Int) -> Int in
+                let o = (y * 9 + i) * 4
+                return Int(px[o]) * 299 + Int(px[o + 1]) * 587 + Int(px[o + 2]) * 114
+            }
+            if l(x) > l(x + 1) { hash |= (1 << UInt64(bit)) }
+            bit += 1
+        }
+    }
+    return hash
+}
+
+/// Mean colour of the 32x32 render — cheap, stable, and enough to answer "the yellow ones".
+func dominant(_ image: CIImage) -> (Int, Int, Int) {
+    guard let px = render(image, width: 32, height: 32) else { return (0, 0, 0) }
+    var r = 0, g = 0, b = 0
+    for i in stride(from: 0, to: px.count, by: 4) {
+        r += Int(px[i]); g += Int(px[i + 1]); b += Int(px[i + 2])
+    }
+    let n = px.count / 4
+    return (r / n, g / n, b / n)
+}
+
+func ocr(_ image: CIImage) -> (String, String?, Int) {
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.recognitionLanguages = ["fr-FR", "en-US"]
+    request.usesLanguageCorrection = true
+    let handler = VNImageRequestHandler(ciImage: image, options: [:])
+    guard (try? handler.perform([request])) != nil,
+          let results = request.results, !results.isEmpty else { return ("", nil, 0) }
+    let lines = results.compactMap { $0.topCandidates(1).first?.string }
+    return (lines.joined(separator: "\n"), lines.isEmpty ? nil : "fr-FR", lines.count)
+}
+
+func writeThumb(_ image: CIImage, to path: String) -> Bool {
+    let side: CGFloat = 224
+    let scale = side / max(image.extent.width, image.extent.height)
+    let scaled = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+    guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return false }
+    let url = URL(fileURLWithPath: path)
+    try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                             withIntermediateDirectories: true)
+    return (try? ciContext.writeJPEGRepresentation(
+        of: scaled, to: url, colorSpace: space,
+        options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.92]
+    )) != nil
+}
+
+func emit(_ object: [String: Any]) {
+    guard let data = try? JSONSerialization.data(withJSONObject: object),
+          let line = String(data: data, encoding: .utf8) else { return }
+    print(line)
+    fflush(stdout)
+}
+
+while let line = readLine(strippingNewline: true) {
+    guard let data = line.data(using: .utf8),
+          let request = try? JSONDecoder().decode(Request.self, from: data) else {
+        emit(["ok": false, "error": "bad request"]); continue
+    }
+    // .applyOrientationProperty rotates pixels to match the EXIF orientation tag.
+    // Without it, most of this library (iPhone HEIC/JPEG, rotation-tagged not rotated)
+    // gets OCR'd and hashed sideways — Vision silently returns fewer/no lines rather
+    // than erroring, and a photo's dHash would disagree with its own upright copy.
+    guard let image = CIImage(contentsOf: URL(fileURLWithPath: request.path),
+                               options: [.applyOrientationProperty: true]) else {
+        emit(["ok": false, "error": "cannot decode \(request.path)"]); continue
+    }
+    let (text, lang, blocks) = ocr(image)
+    let (r, g, b) = dominant(image)
+    guard writeThumb(image, to: request.thumb) else {
+        emit(["ok": false, "error": "cannot write thumb"]); continue
+    }
+    emit(["ok": true, "ocr": text, "lang": lang as Any, "blocks": blocks,
+          "dhash": String(format: "%016llx", dhash(image)), "r": r, "g": g, "b": b])
+}
