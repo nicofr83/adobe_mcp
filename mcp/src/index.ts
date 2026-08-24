@@ -3,6 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { loadConfig, paths } from './config.ts';
+import { findDuplicates } from './content/duplicates.ts';
 import { ensureIndex } from './index/build.ts';
 import { renderImage } from './tools/image.ts';
 import {
@@ -131,6 +132,17 @@ server.tool(
   'Photo counts per year or per month, accepting the same filters as search_photos.',
   { granularity: z.enum(['year', 'month']), ...searchShape },
   async ({ granularity, ...args }) => json(timeline(db, granularity, args as SearchArgs)),
+);
+
+server.tool(
+  'find_duplicates',
+  'Finds photos that look the same. Distance 0 is identical framing; 5 still catches a burst.',
+  {
+    maxDistance: z.number().int().min(0).max(20).optional(),
+    limit: z.number().int().min(1).max(200).optional(),
+  },
+  async (args) =>
+    json(findDuplicates(db, paths.contentDb(config), args.maxDistance ?? 0, args.limit ?? 50)),
 );
 
 await server.connect(new StdioServerTransport());
