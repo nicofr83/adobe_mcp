@@ -7,6 +7,7 @@ import { buildFaceNames, FaceIndexReader } from '../catalog/faceIndex.ts';
 import { snapshotCatalog } from '../catalog/snapshot.ts';
 import { loadConfig, paths, type Config } from '../config.ts';
 import type { ManifestEntry, PhotoRecord } from '../domain/types.ts';
+import { attachContent, ftsCaption } from './content.ts';
 import { buildAlbumIndex, toPhotoRecord } from './extract.ts';
 import { SCHEMA } from './schema.ts';
 
@@ -132,7 +133,7 @@ export async function buildIndex(config: Config = loadConfig()): Promise<void> {
   const db = new Database(config.indexPath);
   try {
     db.exec(SCHEMA);
-    writeAll(db, records, classic, watermark);
+    writeAll(db, records, classic, watermark, paths.contentDb(config));
     log(`index written: ${config.indexPath}`);
   } finally {
     db.close();
@@ -144,6 +145,7 @@ function writeAll(
   records: readonly PhotoRecord[],
   classic: ReadonlyMap<string, { rating: number | null; keywords: readonly string[] }>,
   watermark: number,
+  contentPath: string,
 ): void {
   const insertPhoto = db.prepare(`
     INSERT INTO photos(cloudAssetId, path, folder, albumPath, groupName, year, month, day,
@@ -179,6 +181,23 @@ function writeAll(
     `INSERT INTO photos_fts(rowid, path, groupName, albumPath, place, people, tags, caption)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   );
+
+  // The content store (OCR text, dominant colour) is a separate, optional pass — a
+  // fresh clone must still produce a working index before anyone has run it.
+  const hasContent = attachContent(db, contentPath);
+  log(hasContent ? 'content store attached' : 'no content store, captions left empty');
+
+  const contentBySha = new Map<string, { text: string; colorName: string }>();
+  if (hasContent) {
+    const rows = db
+      .prepare(
+        `SELECT o.sha256 AS sha256, o.text AS text, coalesce(v.colorName, '') AS colorName
+           FROM content.ocr o LEFT JOIN content.visual v ON v.sha256 = o.sha256`,
+      )
+      .all() as { sha256: string; text: string; colorName: string }[];
+    for (const row of rows) contentBySha.set(row.sha256, { text: row.text, colorName: row.colorName });
+    log(`captions available for ${contentBySha.size} photos`);
+  }
 
   const run = db.transaction((rows: readonly PhotoRecord[]) => {
     for (const record of rows) {
@@ -234,6 +253,11 @@ function writeAll(
       const place = [record.city, record.state, record.country, record.sublocation]
         .filter((v): v is string => v !== null)
         .join(' ');
+      // Title/description come from the cloud catalog; OCR text and colour come from
+      // the content store when it's been run. Same searchable column, three sources.
+      const content = record.sha256 === null ? undefined : contentBySha.get(record.sha256);
+      const ocrCaption = content === undefined ? '' : ftsCaption(content.text, content.colorName);
+      const caption = [record.title, record.description, ocrCaption].filter(Boolean).join(' ');
       insertFts.run(
         id,
         record.path,
@@ -242,7 +266,7 @@ function writeAll(
         place,
         [...names].join(' '),
         tagNames.join(' '),
-        [record.title, record.description].filter(Boolean).join(' '),
+        caption,
       );
     }
   });
