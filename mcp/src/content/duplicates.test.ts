@@ -130,6 +130,63 @@ describe('findDuplicates', () => {
     }
   });
 
+  it('returns the closest pair even when many farther pairs precede it in row order', () => {
+    // Reproduces R21: an anchor row has 20 neighbours at distance 3 — more than
+    // `limit` — placed *before*, in row order, a genuine distance-0 exact-duplicate
+    // pair. A scan that stops as soon as it has collected `limit` pairs never
+    // reaches the duplicate at all; the correct answer puts it first.
+    const anchor = 0n;
+    // 20 disjoint 3-bit triples across bits 0-59: each is distance 3 from the
+    // anchor (3 bits set) and distance 6 from every other leaf (6 disjoint bits
+    // differ), so no leaf-leaf pair qualifies at maxDistance 3.
+    const leaves: bigint[] = [];
+    for (let k = 0; k < 20; k += 1) {
+      const base = BigInt(k * 3);
+      leaves.push((1n << base) | (1n << (base + 1n)) | (1n << (base + 2n)));
+    }
+    // 4 bits set, all above the leaves' range: distance 4 from the anchor and
+    // distance 7 from every leaf — both over maxDistance 3, so this pair only
+    // ever matches itself, at distance 0.
+    const duplicateHash = (1n << 60n) | (1n << 61n) | (1n << 62n) | (1n << 63n);
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'duplicates-test-'));
+    const contentPath = path.join(dir, 'content.db');
+    try {
+      const store = openContentStore(contentPath);
+      putVisual(store, { sha256: 'anchor', dhash: anchor, r: 0, g: 0, b: 0, colorName: '' });
+      leaves.forEach((dhash, i) => {
+        putVisual(store, { sha256: `leaf${i}`, dhash, r: 0, g: 0, b: 0, colorName: '' });
+      });
+      putVisual(store, { sha256: 'dup1', dhash: duplicateHash, r: 0, g: 0, b: 0, colorName: '' });
+      putVisual(store, { sha256: 'dup2', dhash: duplicateHash, r: 0, g: 0, b: 0, colorName: '' });
+      store.close();
+
+      // Row order matches insertion order above: anchor, 20 leaves, then the
+      // duplicate pair last — so the duplicate pair is the very last one the
+      // nested scan would reach.
+      const photos = [
+        { id: 1, path: 'anchor.jpg', sha256: 'anchor' },
+        ...leaves.map((_, i) => ({ id: i + 2, path: `leaf${i}.jpg`, sha256: `leaf${i}` })),
+        { id: 22, path: 'dup1.jpg', sha256: 'dup1' },
+        { id: 23, path: 'dup2.jpg', sha256: 'dup2' },
+      ];
+      const db = makeIndexDb(photos);
+      try {
+        const groups = findDuplicates(db, contentPath, 3, 10);
+        expect(groups).toHaveLength(10);
+        expect(groups[0]).toEqual({
+          distance: 0,
+          photos: [{ id: 22, path: 'dup1.jpg' }, { id: 23, path: 'dup2.jpg' }],
+        });
+        expect(groups.slice(1).every((g) => g.distance === 3)).toBe(true);
+      } finally {
+        db.close();
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('agrees with hamming() on every pair, across the 32/64-bit split and the sign bit', () => {
     // The fast path splits each hash into two 32-bit halves and popcounts those
     // separately; these values exercise that split (all-zero, all-ones, the sign

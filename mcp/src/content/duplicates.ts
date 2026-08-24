@@ -8,8 +8,9 @@ const MASK = 0xffffffffffffffffn;
  *
  * Readable reference implementation, not the hot path — `findDuplicates` below
  * does the pairwise scan on plain 32-bit numbers instead, because this one is too
- * slow to run 880 million times. The two are pinned to agree by the fastPopcount
- * test in duplicates.test.ts; if this changes, that test will catch drift.
+ * slow to run 880 million times. The two are pinned to agree by the "agrees with
+ * hamming() on every pair" test in duplicates.test.ts; if this changes, that test
+ * will catch drift.
  */
 export function hamming(a: bigint, b: bigint): number {
   let diff = (a ^ b) & MASK;
@@ -50,6 +51,16 @@ export interface DuplicateGroup {
  * Splitting each hash into two 32-bit halves once up front and comparing those with
  * plain-number XOR + SWAR popcount reran the same scan in 30ms (~1.3s extrapolated),
  * a ~220x speedup for one pass over the input instead of one BigInt op per pair.
+ *
+ * The scan below always runs to completion rather than stopping once `limit` pairs
+ * are found: an earlier version broke out of the nested loop as soon as it had
+ * `limit` matches, which returns the first `limit` pairs in *row-scan* order, not
+ * the `limit` *closest* ones — a permissive maxDistance could fill the result with
+ * middling matches and never reach a closer pair sitting later in the table. A
+ * Hamming distance over 64 bits has only 65 possible values, so this buckets
+ * candidates by distance instead of collecting-then-sorting (which a permissive
+ * maxDistance could make enormous over 42k rows) and reads buckets in ascending
+ * order — exact top-`limit`, one pass, bounded memory.
  */
 export function findDuplicates(
   db: Database.Database,
@@ -94,22 +105,34 @@ export function findDuplicates(
     his[i] = Number((matched[i]!.hash >> 32n) & 0xffffffffn);
   }
 
-  const groups: DuplicateGroup[] = [];
-  for (let i = 0; i < count && groups.length < limit; i += 1) {
+  // One bucket per possible distance (0..maxDistance); capping each at `limit`
+  // bounds memory regardless of how many pairs actually qualify, because no
+  // bucket can ever contribute more than `limit` entries to the final answer.
+  const buckets: DuplicateGroup[][] = Array.from({ length: Math.max(maxDistance + 1, 0) }, () => []);
+  for (let i = 0; i < count; i += 1) {
     const loA = los[i]!;
     const hiA = his[i]!;
     for (let j = i + 1; j < count; j += 1) {
       const distance = popcount32(loA ^ los[j]!) + popcount32(hiA ^ his[j]!);
       if (distance > maxDistance) continue;
-      groups.push({
+      const bucket = buckets[distance]!;
+      if (bucket.length >= limit) continue;
+      bucket.push({
         distance,
         photos: [
           { id: ids[i]!, path: paths[i]! },
           { id: ids[j]!, path: paths[j]! },
         ],
       });
-      if (groups.length >= limit) break;
     }
   }
-  return groups.sort((a, b) => a.distance - b.distance);
+
+  const groups: DuplicateGroup[] = [];
+  for (const bucket of buckets) {
+    for (const group of bucket) {
+      if (groups.length >= limit) return groups;
+      groups.push(group);
+    }
+  }
+  return groups;
 }
