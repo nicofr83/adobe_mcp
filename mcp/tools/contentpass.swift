@@ -3,6 +3,7 @@
 import Foundation
 import CoreImage
 import Vision
+import NaturalLanguage
 
 struct Request: Decodable { let path: String; let thumb: String }
 
@@ -10,6 +11,11 @@ let ciContext = CIContext(options: [.useSoftwareRenderer: false])
 
 /// Renders to a fixed-size RGBA buffer. `width` * `height` * 4 bytes, row-major.
 func render(_ image: CIImage, width: Int, height: Int) -> [UInt8]? {
+    // A malformed decode can hand back a non-nil CIImage with a zero or
+    // infinite extent; dividing by that below produces NaN in the transform,
+    // which aborts this long-lived process instead of just failing one photo.
+    guard image.extent.width.isFinite, image.extent.width > 0,
+          image.extent.height.isFinite, image.extent.height > 0 else { return nil }
     var bytes = [UInt8](repeating: 0, count: width * height * 4)
     guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
     let scaled = image.transformed(by: CGAffineTransform(
@@ -55,6 +61,18 @@ func dominant(_ image: CIImage) -> (Int, Int, Int) {
     return (r / n, g / n, b / n)
 }
 
+/// Detects the language of recognised text rather than assuming the first of
+/// Vision's candidate languages — `recognitionLanguages` holds both fr-FR and
+/// en-US, so labelling everything "fr-FR" would be wrong for English text.
+/// Returns nil for empty input and when the recognizer can't decide: a null
+/// is honest, a wrong label is not.
+func detectLanguage(_ text: String) -> String? {
+    guard !text.isEmpty else { return nil }
+    let recognizer = NLLanguageRecognizer()
+    recognizer.processString(text)
+    return recognizer.dominantLanguage?.rawValue
+}
+
 func ocr(_ image: CIImage) -> (String, String?, Int) {
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
@@ -64,7 +82,8 @@ func ocr(_ image: CIImage) -> (String, String?, Int) {
     guard (try? handler.perform([request])) != nil,
           let results = request.results, !results.isEmpty else { return ("", nil, 0) }
     let lines = results.compactMap { $0.topCandidates(1).first?.string }
-    return (lines.joined(separator: "\n"), lines.isEmpty ? nil : "fr-FR", lines.count)
+    let text = lines.joined(separator: "\n")
+    return (text, detectLanguage(text), lines.count)
 }
 
 func writeThumb(_ image: CIImage, to path: String) -> Bool {
