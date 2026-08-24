@@ -61,16 +61,27 @@ func dominant(_ image: CIImage) -> (Int, Int, Int) {
     return (r / n, g / n, b / n)
 }
 
+/// NLLanguageRecognizer never surfaces "I don't know" through dominantLanguage
+/// (or languageHypotheses) — with any linguistic signal at all it guesses,
+/// confidently or not: "a" comes back Hungarian at 18.6%, "OK" Polish at 29%.
+/// A label nobody can stand behind is the same defect as the hardcoded
+/// "fr-FR" this replaced, just wearing a different costume. Below this floor
+/// we report nil ourselves instead of repeating the recognizer's guess.
+let languageConfidenceFloor = 0.5
+
 /// Detects the language of recognised text rather than assuming the first of
 /// Vision's candidate languages — `recognitionLanguages` holds both fr-FR and
 /// en-US, so labelling everything "fr-FR" would be wrong for English text.
-/// Returns nil for empty input and when the recognizer can't decide: a null
-/// is honest, a wrong label is not.
+/// Returns nil for empty input, when the recognizer has no signal, and when
+/// its best guess falls below `languageConfidenceFloor`: a null is honest, a
+/// low-confidence label is not.
 func detectLanguage(_ text: String) -> String? {
     guard !text.isEmpty else { return nil }
     let recognizer = NLLanguageRecognizer()
     recognizer.processString(text)
-    return recognizer.dominantLanguage?.rawValue
+    guard let (language, confidence) = recognizer.languageHypotheses(withMaximum: 1).first,
+          confidence >= languageConfidenceFloor else { return nil }
+    return language.rawValue
 }
 
 func ocr(_ image: CIImage) -> (String, String?, Int) {
@@ -87,6 +98,10 @@ func ocr(_ image: CIImage) -> (String, String?, Int) {
 }
 
 func writeThumb(_ image: CIImage, to path: String) -> Bool {
+    // Same zero/infinite-extent risk as render()'s divide — guard identically
+    // rather than leaving one of the two call sites unprotected.
+    guard image.extent.width.isFinite, image.extent.width > 0,
+          image.extent.height.isFinite, image.extent.height > 0 else { return false }
     let side: CGFloat = 224
     let scale = side / max(image.extent.width, image.extent.height)
     let scaled = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
