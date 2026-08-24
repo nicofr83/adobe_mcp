@@ -56,10 +56,21 @@ value-per-hour signal in this library.
 
 ### Embeddings
 
-**Queries are written in French.** A monolingual English CLIP would answer them
-badly. The model must be multilingual (candidates: `jina-clip-v2`,
-`siglip2-base-patch16-224`), validated on a sample before the full run — see
-Open questions.
+**Queries are written in English, occasionally in French** — for words the user
+does not reach for often. So the model must be genuinely good in English and
+must not fail outright on a French query.
+
+**Decided: `jinaai/jina-clip-v2`.** 1024 dims, 89 languages, competitive in
+English rather than trading English quality away for coverage. Speed does not
+decide this: indexing is one-shot and both candidates finish in under an hour on
+this corpus. Two costs, both acceptable here: it needs `trust_remote_code=True`,
+and its licence is non-commercial, which fits a personal library.
+
+Its Matryoshka training also means the 1024 dims can later be truncated to 512
+without re-indexing, if memory ever matters. It will not at 44 MB.
+
+Fallback if a sample check disappoints: `google/siglip2-base-patch16-224` —
+Apache-2.0, no remote code, weaker on French. Only `MODEL` changes.
 
 Stored **int8-quantised with a per-vector scale**: 42 913 × 1024 dims = 44 MB,
 against 176 MB in float32. The server loads the whole set into a typed array at
@@ -168,12 +179,26 @@ npm run build-index                # unchanged, now attaches mcp-content.db
 - The cloud bundle stays read-only. `originals/` stays untouched.
 - `build-content` must be safe to kill and restart at any point.
 
-## Open questions
+## Resolved
 
-1. **Which multilingual embedding model.** `jina-clip-v2` (1024 dims,
-   Matryoshka-truncatable) against `siglip2-base-patch16-224`. Decide by
-   measuring recall on ~30 hand-written French queries over a 2 000-photo
-   sample, not from benchmarks.
-2. **Python sidecar or `transformers.js`.** Pure TS keeps one toolchain; Python
-   is faster and has the models first. Resolve with the sample run in question 1.
-3. **`.m4v` (40 files).** Skip, or embed a single extracted frame.
+- **Embedding model** — `jinaai/jina-clip-v2`, see above.
+- **Python sidecar or `transformers.js`** — Python. `jina-clip-v2` ships its
+  code with the weights and needs `trust_remote_code`, which `transformers.js`
+  cannot run. The sidecar is offline-only and never loads in the server, so the
+  server stays pure TypeScript either way.
+
+- **`.m4v` (40 files)** — skipped. 40 files out of 42 913, and one extracted
+  frame represents a clip badly. They stay findable by date, album, place and
+  person, as they are today.
+
+## Delivery order
+
+Two stages, because the second one's value is only knowable after living with
+the first.
+
+**Stage A — OCR, duplicates, raw rendering.** No Python, roughly an hour of
+compute. Delivers searchable text inside images, near-duplicate detection, and
+`get_image` on raw photos.
+
+**Stage B — embeddings.** Semantic and similarity search. Started once stage A
+has been used for long enough to know what it fails to find.

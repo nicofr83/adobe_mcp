@@ -21,6 +21,21 @@
 - Conventional commits, English. Work on a branch, never commit to `main` without asking.
 - Compiled helpers live in `mcp/tools/`, build outputs in `mcp/tools/bin/` (gitignored).
 
+## Delivery order
+
+Task numbers are stable; they are grouped, not reordered.
+
+**Stage A — build now:** Tasks 1, 2, 3, 4, 5, 7, 10, 11, 12. No Python, no
+embeddings. Delivers OCR search, near-duplicate detection and raw rendering.
+
+**Stage B — after living with stage A:** Tasks 6, 8, 9. Embeddings, semantic
+search, similarity. Deferred on purpose: what stage A fails to find is the only
+honest input to whether stage B is worth its hours.
+
+Stage A tasks must not import anything from stage B. Task 7 fills
+`photos_fts.caption` from OCR and colour alone; Task 12 documents only what
+stage A shipped.
+
 ## Prerequisites (already done)
 
 - All 766 raw originals (`cr2`, `orf`, `dng`) are decoded to lossless 16-bit PNG under
@@ -742,7 +757,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { loadConfig, paths } from '../config.ts';
-import { ContentPass, colorName } from './pass.ts';
+import { ContentPass, colorName, type PassResult } from './pass.ts';
 import { decodeSource } from './source.ts';
 import { knownShas, openContentStore, putOcr, putVisual } from './store.ts';
 
@@ -812,7 +827,7 @@ export async function runBuildContent(options: { readonly force: boolean }): Pro
   let failed = 0;
   let skipped = 0;
 
-  const write = store.transaction((batch: { photo: PendingPhoto; result: ReturnType<typeof colorName> extends never ? never : Awaited<ReturnType<ContentPass['run']>> }[]) => {
+  const write = store.transaction((batch: { photo: PendingPhoto; result: PassResult }[]) => {
     for (const { photo, result } of batch) {
       if (!result.ok) continue;
       putOcr(store, {
@@ -827,7 +842,7 @@ export async function runBuildContent(options: { readonly force: boolean }): Pro
   });
 
   try {
-    let batch: { photo: PendingPhoto; result: Awaited<ReturnType<ContentPass['run']>> }[] = [];
+    let batch: { photo: PendingPhoto; result: PassResult }[] = [];
     for (const photo of pending) {
       const source = decodeSource(photo.path, originalsRoot, rawDecoded);
       if (source === null || !fs.existsSync(source)) {
@@ -856,7 +871,7 @@ export async function runBuildContent(options: { readonly force: boolean }): Pro
   }
 
   log(`\nfinished: ${done} done, ${failed} failed, ${skipped} skipped`);
-  log(`thumbnails in ${scratch} — Task 6 consumes and clears them`);
+  log(`thumbnails in ${scratch} — stage B consumes them`);
 }
 ```
 
@@ -893,6 +908,10 @@ Add to `mcp/package.json` scripts:
 Run: `cd mcp && npx vitest run src/content/build.test.ts && npm run typecheck`
 Expected: PASS, 3 tests, no type errors
 
+The 224 px thumbnails are written even though stage A has no use for them.
+They cost ~15 KB each against a decode that already happened, and writing them
+now means stage B never has to decode the library a second time.
+
 - [ ] **Step 6: Smoke-test on real photos**
 
 ```bash
@@ -910,7 +929,7 @@ git commit -m "feat(content): resumable OCR, hash and thumbnail pass"
 
 ---
 
-### Task 6: Embedding sidecar
+### Task 6: Embedding sidecar — STAGE B, do not start yet
 
 Python, offline, one run. The server never imports it.
 
@@ -1295,7 +1314,7 @@ git commit -m "feat(index): fold OCR text and colour into the FTS caption column
 
 ---
 
-### Task 8: Vector search
+### Task 8: Vector search — STAGE B, do not start yet
 
 Exact brute force. At 43 k vectors an ANN index would add a dependency and an approximation for no measurable gain — and brute force is what makes filters compose exactly.
 
@@ -1448,7 +1467,7 @@ git commit -m "feat(content): exact brute-force vector search over the whole cor
 
 ---
 
-### Task 9: Semantic search in `search_photos`
+### Task 9: Semantic search in `search_photos` — STAGE B, do not start yet
 
 Three parameters on the existing tool, not a rival tool: a separate semantic search would stop filters composing and force the model to choose between them.
 
