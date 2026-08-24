@@ -1,0 +1,515 @@
+<title>Manuel adobe_mcp</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Serif:ital,wght@0,400;0,500;1,400&display=swap">
+
+<style>
+  /* ---- tokens : palette complète en clair ---- */
+  :root {
+    --ground:      #ECEEEF;
+    --surface:     #F8F9F9;
+    --surface-alt: #E2E5E7;
+    --ink:         #16191C;
+    --ink-soft:    #3A4046;
+    --muted:       #666E76;
+    --rule:        #CFD4D8;
+    --rule-soft:   #DDE1E4;
+
+    --accent:      #245F9E;
+    --accent-soft: #DCE8F3;
+    --ok:          #2A6B45;
+    --ok-soft:     #DBE9E0;
+    --warn:        #8E5A16;
+    --warn-soft:   #F0E6D5;
+    --danger:      #9C3229;
+    --danger-soft: #F2DEDC;
+
+    --fs-xs:   0.75rem;
+    --fs-sm:   0.8125rem;
+    --fs-code: 0.875rem;
+    --fs-base: 1.0625rem;
+    --fs-lg:   1.1875rem;
+    --fs-xl:   1.5rem;
+    --fs-2xl:  2.375rem;
+
+    --sans: "IBM Plex Sans Condensed", "Helvetica Neue", Arial, sans-serif;
+    --serif: "IBM Plex Serif", Georgia, "Times New Roman", serif;
+    --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground:      #141719;
+      --surface:     #1C2023;
+      --surface-alt: #262B2F;
+      --ink:         #E7EAEC;
+      --ink-soft:    #C2C8CD;
+      --muted:       #909AA2;
+      --rule:        #2E343A;
+      --rule-soft:   #262B30;
+
+      --accent:      #78AEE4;
+      --accent-soft: #1B2A3A;
+      --ok:          #6FB98C;
+      --ok-soft:     #17281F;
+      --warn:        #D6A059;
+      --warn-soft:   #2B2317;
+      --danger:      #E0827A;
+      --danger-soft: #2E1D1B;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --ground:      #141719;
+    --surface:     #1C2023;
+    --surface-alt: #262B2F;
+    --ink:         #E7EAEC;
+    --ink-soft:    #C2C8CD;
+    --muted:       #909AA2;
+    --rule:        #2E343A;
+    --rule-soft:   #262B30;
+
+    --accent:      #78AEE4;
+    --accent-soft: #1B2A3A;
+    --ok:          #6FB98C;
+    --ok-soft:     #17281F;
+    --warn:        #D6A059;
+    --warn-soft:   #2B2317;
+    --danger:      #E0827A;
+    --danger-soft: #2E1D1B;
+  }
+
+  /* ---- base ---- */
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--serif);
+    font-size: var(--fs-base);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .page {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: clamp(2rem, 5vw, 4.5rem) clamp(1.1rem, 4vw, 3rem) 6rem;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 3rem;
+  }
+
+  main {
+    max-width: 68ch;
+    display: flex;
+    flex-direction: column;
+    gap: 3.25rem;
+    min-width: 0;
+  }
+
+  @media (min-width: 1080px) {
+    .page { grid-template-columns: 1fr 13rem; align-items: start; }
+    .toc { position: sticky; top: 2.5rem; order: 2; }
+  }
+
+  h1, h2, h3 { font-family: var(--sans); font-weight: 600; text-wrap: balance; margin: 0; }
+
+  p { margin: 0; }
+  a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+  a:focus-visible, .toc a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
+
+  code, kbd { font-family: var(--mono); font-size: var(--fs-code); font-variant-ligatures: none; }
+
+  /* ---- masthead ---- */
+  .masthead { display: flex; flex-direction: column; gap: 1rem; }
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: var(--fs-xs);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  h1 { font-size: var(--fs-2xl); line-height: 1.08; letter-spacing: -0.015em; }
+
+  .lede { font-size: var(--fs-lg); color: var(--ink-soft); max-width: 56ch; }
+
+  .coords {
+    display: grid;
+    gap: 0.6rem;
+    margin-top: 0.75rem;
+    padding: 1rem 1.15rem;
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+  }
+  .coords div { display: grid; grid-template-columns: 7.5rem 1fr; gap: 0.5rem 1rem; align-items: baseline; }
+  .coords dt, .coords .k {
+    font-family: var(--sans);
+    font-size: var(--fs-sm);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+  }
+  .coords .v { font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink-soft); word-break: break-all; }
+
+  /* ---- table of contents ---- */
+  .toc { font-family: var(--sans); font-size: var(--fs-sm); }
+  .toc p {
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+    font-size: var(--fs-xs);
+    padding-bottom: 0.6rem;
+    border-bottom: 1px solid var(--rule);
+    margin-bottom: 0.7rem;
+  }
+  .toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.45rem; }
+  .toc a { color: var(--ink-soft); text-decoration: none; }
+  .toc a:hover { color: var(--accent); }
+
+  /* ---- sections ---- */
+  section { display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 2rem; }
+
+  h2 {
+    font-size: var(--fs-xl);
+    letter-spacing: -0.01em;
+    padding-bottom: 0.55rem;
+    border-bottom: 2px solid var(--ink);
+  }
+
+  .section-note { color: var(--muted); font-size: var(--fs-sm); font-style: italic; }
+
+  /* ---- rules list ---- */
+  .rules { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.85rem; }
+  .rules li { display: grid; grid-template-columns: 1.4rem 1fr; gap: 0.75rem; align-items: start; }
+  .rules .mark { font-family: var(--mono); font-weight: 600; color: var(--danger); line-height: 1.6; }
+
+  /* ---- command entries ---- */
+  .cmd {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--rule);
+  }
+  .cmd:first-of-type { padding-top: 0.25rem; border-top: 0; }
+
+  .cmd-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 0.75rem; }
+
+  .step {
+    font-family: var(--mono);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    color: var(--surface);
+    background: var(--ink);
+    width: 1.6rem;
+    height: 1.6rem;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    flex: none;
+  }
+
+  .cmd-name {
+    font-size: 1.0625rem;
+    font-weight: 600;
+    color: var(--ink);
+    background: var(--surface-alt);
+    padding: 0.25rem 0.55rem;
+    border-radius: 3px;
+  }
+
+  .chip {
+    font-family: var(--sans);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    padding: 0.2rem 0.5rem;
+    border-radius: 2px;
+    white-space: nowrap;
+  }
+  .chip-read { color: var(--accent); background: var(--accent-soft); }
+  .chip-safe { color: var(--ok);     background: var(--ok-soft); }
+  .chip-write { color: var(--warn);  background: var(--warn-soft); }
+  .chip-wipe { color: var(--danger); background: var(--danger-soft); }
+
+  .facts { margin: 0; display: grid; grid-template-columns: 9rem 1fr; gap: 0.4rem 1.1rem; }
+  .facts dt {
+    font-family: var(--sans);
+    font-size: var(--fs-sm);
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--muted);
+    padding-top: 0.12rem;
+  }
+  .facts dd { margin: 0; font-size: 0.9375rem; color: var(--ink-soft); }
+  .facts code { background: var(--surface-alt); padding: 0.1rem 0.3rem; border-radius: 2px; }
+
+  @media (max-width: 560px) {
+    .facts { grid-template-columns: 1fr; gap: 0.15rem; }
+    .facts dt { padding-top: 0.5rem; }
+    .coords div { grid-template-columns: 1fr; gap: 0.1rem; }
+  }
+
+  /* ---- tables ---- */
+  .table-wrap { overflow-x: auto; border: 1px solid var(--rule); border-radius: 3px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: 0.9375rem; }
+  th, td { text-align: left; padding: 0.6rem 0.9rem; border-bottom: 1px solid var(--rule-soft); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  th {
+    font-family: var(--sans);
+    font-size: var(--fs-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    font-weight: 600;
+    background: var(--surface-alt);
+    white-space: nowrap;
+  }
+  td code { background: transparent; padding: 0; color: var(--ink); }
+  td:first-child code { font-weight: 500; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* ---- callout ---- */
+  .callout {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-left: 3px solid var(--warn);
+    border-radius: 3px;
+    padding: 0.95rem 1.15rem;
+    font-size: 0.9375rem;
+    color: var(--ink-soft);
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  .callout strong { font-family: var(--sans); color: var(--ink); }
+  .callout code { background: var(--surface-alt); padding: 0.1rem 0.3rem; border-radius: 2px; }
+
+  /* ---- troubleshooting ---- */
+  .trouble { display: flex; flex-direction: column; gap: 1rem; margin: 0; }
+  .trouble > div { display: flex; flex-direction: column; gap: 0.25rem; }
+  .trouble dt { font-family: var(--mono); font-size: var(--fs-code); color: var(--danger); }
+  .trouble dd { margin: 0; font-size: 0.9375rem; color: var(--ink-soft); }
+
+  footer {
+    font-family: var(--sans);
+    font-size: var(--fs-sm);
+    color: var(--muted);
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--rule);
+  }
+</style>
+
+<div class="page">
+
+  <nav class="toc" aria-label="Sommaire">
+    <p>Sommaire</p>
+    <ol>
+      <li><a href="#regles">Règles d'or</a></li>
+      <li><a href="#export">Le pipeline d'export</a></li>
+      <li><a href="#ecrit">Ce qu'apply écrit</a></li>
+      <li><a href="#mcp">Le serveur MCP</a></li>
+      <li><a href="#env">Réglages</a></li>
+      <li><a href="#fichiers">Fichiers produits</a></li>
+      <li><a href="#depannage">Dépannage</a></li>
+    </ol>
+  </nav>
+
+  <main>
+
+    <header class="masthead">
+      <span class="eyebrow">adobe_mcp · manuel</span>
+      <h1>Manuel adobe_mcp</h1>
+      <p class="lede">Sortir la photothèque Lightroom cloud vers un arbre de dossiers Lightroom Classic, puis la servir à un modèle via MCP. Toutes les commandes, dans l'ordre où elles se lancent.</p>
+      <div class="coords">
+        <div><span class="k">Source</span><span class="v">~/Pictures/Lightroom Library.lrlibrary</span></div>
+        <div><span class="k">Cible</span><span class="v">/Volumes/OWC Envoy Ultra/Pictures/lightroom</span></div>
+        <div><span class="k">Outils</span><span class="v">node · tsx · exiftool · sqlite</span></div>
+      </div>
+    </header>
+
+    <section id="regles">
+      <h2>Règles d'or</h2>
+      <ul class="rules">
+        <li><span class="mark">×</span><span>Ne jamais écrire dans le bundle Lightroom. Tout ce qui lit le catalogue en fait d'abord un <em>snapshot</em> (backup SQLite en ligne) et lit la copie.</span></li>
+        <li><span class="mark">×</span><span>Ne pas lancer <code>apply</code> avec Adobe Lightroom ouvert. Le <code>plan</code>, lui, tolère Lightroom en marche — le snapshot est cohérent.</span></li>
+        <li><span class="mark">×</span><span>Le volume externe doit être monté. Source et cible sont sur le même volume APFS : c'est ce qui permet le clone copy-on-write plutôt qu'une vraie copie de 141 Go.</span></li>
+      </ul>
+    </section>
+
+    <section id="export">
+      <h2>Le pipeline d'export</h2>
+      <p class="section-note">Depuis <code>phase_1/extractor/</code>. Les quatre étapes s'enchaînent dans cet ordre : chacune suppose la précédente faite.</p>
+
+      <article class="cmd">
+        <div class="cmd-head">
+          <span class="step">1</span>
+          <code class="cmd-name">npm run plan</code>
+          <span class="chip chip-read">ne touche aucune photo</span>
+        </div>
+        <p>Snapshote le catalogue cloud et l'index de visages, lit assets, albums, appartenances et personnes, décide pour chaque photo <strong>le dossier unique</strong> où elle ira, et écrit les manifests. Rien n'est copié à ce stade.</p>
+        <dl class="facts">
+          <dt>Produit</dt><dd><code>export.jsonl</code>, <code>albums.json</code>, <code>people.json</code>, <code>report.md</code> dans <code>manifests/</code></dd>
+          <dt>Relancer</dt><dd>Sûr — réécrit les manifests à neuf. À refaire après tout changement dans Lightroom.</dd>
+        </dl>
+      </article>
+
+      <article class="cmd">
+        <div class="cmd-head">
+          <span class="step">2</span>
+          <code class="cmd-name">npm run sample -- 50 "2019"</code>
+          <span class="chip chip-write">écrit</span>
+        </div>
+        <p>Le même traitement que <code>apply</code>, mais sur un échantillon. Sert à vérifier une poignée de fichiers avant d'engager les 43 000. Les deux arguments sont optionnels : nombre de photos (défaut <span class="num">50</span>) et filtre sur le chemin du dossier.</p>
+        <dl class="facts">
+          <dt>Produit</dt><dd><code>manifests/sample-results.json</code> et les fichiers de l'échantillon</dd>
+          <dt>Relancer</dt><dd>Sûr — refait l'échantillon par-dessus lui-même.</dd>
+        </dl>
+      </article>
+
+      <article class="cmd">
+        <div class="cmd-head">
+          <span class="step">3</span>
+          <code class="cmd-name">npm run apply</code>
+          <span class="chip chip-write">écrit</span>
+          <span class="chip chip-safe">reprend où il s'arrête</span>
+        </div>
+        <p>Le vrai run. Par lots de <span class="num">250</span> : clone chaque original en copy-on-write (<code>clonefile</code>, zéro octet consommé tant que rien n'est modifié), écrit un sidecar <code>.xmp</code>, puis embarque les métadonnées avec un seul processus <code>exiftool</code> par lot. Compte ~12 minutes pour la photothèque complète.</p>
+        <dl class="facts">
+          <dt>Reprise</dt><dd><code>progress.jsonl</code> est en ajout seul : une photo déjà <code>done</code> n'est <strong>jamais</strong> refaite. Interrompre puis relancer est sans danger.</dd>
+          <dt>Variante</dt><dd><code>npm run apply -- --retry-failed</code> rejoue uniquement les <code>failed</code>. Le <code>--</code> est obligatoire, sinon npm avale le flag.</dd>
+          <dt>Statuts</dt><dd><code>done</code> · <code>failed</code> · <code>skipped-missing</code> (l'original n'est pas descendu du cloud)</dd>
+        </dl>
+      </article>
+
+      <article class="cmd">
+        <div class="cmd-head">
+          <span class="step">4</span>
+          <code class="cmd-name">npm run verify</code>
+          <span class="chip chip-read">lecture seule</span>
+        </div>
+        <p>À lancer après l'import dans Lightroom Classic. Compare le catalogue <code>.lrcat</code> aux manifests : nombre de photos, de dossiers, de notes, de GPS, de visages nommés, et l'état des hiérarchies de mots-clés. Signale aussi ce qui reste dans le cloud sans avoir pu passer.</p>
+        <dl class="facts">
+          <dt>Exige</dt><dd>un <code>.lrcat</code> quelque part sous <code>catalog/</code> à la racine de la cible</dd>
+        </dl>
+      </article>
+    </section>
+
+    <section id="ecrit">
+      <h2>Ce qu'apply écrit exactement</h2>
+      <p>Par photo : <strong>un fichier image et un sidecar <code>.xmp</code></strong>. Chaque photo n'est écrite <strong>qu'une seule fois</strong>, dans un seul dossier — un arbre de dossiers ne peut pas exprimer les appartenances multiples, et 69 % des photos sont dans plusieurs albums.</p>
+      <p>Le dossier retenu suit cette règle, dans l'ordre : un seul album candidat → on le prend ; sinon un album niché dans un set l'emporte sur un album racine (les racines sont des fourre-tout comme <code>all pics</code> ou <code>Nico Iphone</code>) ; sinon le plus petit album ; sinon l'ordre alphabétique. Les albums racine atterrissent sous <code>_root/</code>.</p>
+      <div class="callout">
+        <span><strong>Les appartenances restantes ne sont pas perdues.</strong> Elles survivent en mots-clés hiérarchiques dans le XMP, sous <code>albums|</code>, <code>people|</code> et <code>ai|</code>. Lightroom Classic retrouve toutes les photos d'un album par le mot-clé, même celles rangées ailleurs.</span>
+      </div>
+    </section>
+
+    <section id="mcp">
+      <h2>Le serveur MCP</h2>
+      <p class="section-note">Depuis <code>mcp/</code>. Deux commandes seulement — elles ne s'enchaînent pas, la seconde est lancée par le client.</p>
+
+      <article class="cmd">
+        <div class="cmd-head">
+          <code class="cmd-name">npm run build-index</code>
+          <span class="chip chip-wipe">supprime et recrée l'index</span>
+        </div>
+        <p>Construit la base SQLite dérivée que le serveur interroge : il joint le catalogue cloud, l'index de visages et le catalogue Classic sur le chemin de fichier, via <code>manifests/export.jsonl</code>. L'index précédent est effacé, pas mis à jour.</p>
+        <dl class="facts">
+          <dt>Produit</dt><dd><code>work/mcp-index.db</code> — ~87 Mo pour <span class="num">42 913</span> photos</dd>
+          <dt>Exige</dt><dd>que <code>npm run plan</code> ait déjà tourné (le manifest est la source du lien photo ↔ fichier)</dd>
+          <dt>Quand</dt><dd>après chaque nouvel export, ou après un import dans Classic</dd>
+        </dl>
+      </article>
+
+      <article class="cmd">
+        <div class="cmd-head">
+          <code class="cmd-name">npm start</code>
+          <span class="chip chip-read">lecture seule</span>
+        </div>
+        <p>Lance le serveur sur stdio. En usage normal, on ne le lance pas à la main : <code>.mcp.json</code> le déclare et le client le démarre tout seul. La commande sert au débogage.</p>
+        <dl class="facts">
+          <dt>Expose</dt><dd><code>search_photos</code>, <code>timeline</code>, <code>stats</code>, <code>get_photo</code>, <code>get_image</code>, <code>list_people</code>, <code>list_places</code>, <code>list_albums</code>, <code>list_groups</code></dd>
+        </dl>
+      </article>
+
+      <p class="section-note">Dans les deux dossiers : <code>npm test</code>, <code>npm run typecheck</code>, et <code>npm run test:cov</code> côté extractor.</p>
+    </section>
+
+    <section id="env">
+      <h2>Réglages</h2>
+      <p>Rien n'est à configurer en temps normal — tout est auto-détecté. Ces variables d'environnement ne servent qu'à déplacer une source ou tester ailleurs.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Variable</th><th>Défaut</th><th>Effet</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>LR_TARGET</code></td><td><code>/Volumes/OWC Envoy Ultra/Pictures/lightroom</code></td><td>Racine de l'export — <code>originals/</code>, <code>manifests/</code>, <code>work/</code>, <code>catalog/</code></td></tr>
+            <tr><td><code>LR_LIBRARY</code></td><td><code>~/Pictures/Lightroom Library.lrlibrary</code></td><td>Où chercher le bundle du catalogue cloud</td></tr>
+            <tr><td><code>LR_BUNDLE</code></td><td>auto-détecté</td><td>Chemin direct du dossier contenant <code>Managed Catalog.mcat</code></td></tr>
+            <tr><td><code>LR_ORIGINALS</code></td><td>auto-détecté</td><td>Racine des originaux, où pointe la préférence Local Storage</td></tr>
+            <tr><td><code>LR_AUTOTAG_THRESHOLD</code></td><td class="num"><code>70</code></td><td>Confiance minimale d'un auto-tag Adobe pour devenir mot-clé</td></tr>
+            <tr><td><code>LR_INDEX</code></td><td><code>$LR_TARGET/work/mcp-index.db</code></td><td>Emplacement de l'index dérivé du MCP</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="fichiers">
+      <h2>Fichiers produits</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Fichier</th><th>Écrit par</th><th>Contenu</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>manifests/export.jsonl</code></td><td>plan</td><td>Une ligne par photo : source, cible, album retenu, règle appliquée, empreinte</td></tr>
+            <tr><td><code>manifests/albums.json</code></td><td>plan</td><td>L'arbre d'albums et toutes les appartenances</td></tr>
+            <tr><td><code>manifests/people.json</code></td><td>plan</td><td>Les clusters de visages nommés</td></tr>
+            <tr><td><code>manifests/report.md</code></td><td>plan</td><td>Rapport lisible du plan</td></tr>
+            <tr><td><code>manifests/progress.jsonl</code></td><td>apply</td><td>Journal en ajout seul — c'est lui qui permet la reprise</td></tr>
+            <tr><td><code>work/*-snapshot.*</code></td><td>plan, verify, build-index</td><td>Copies cohérentes des catalogues, jetables</td></tr>
+            <tr><td><code>work/mcp-index.db</code></td><td>build-index</td><td>L'index interrogé par le serveur MCP</td></tr>
+            <tr><td><code>originals/</code></td><td>apply</td><td>L'arbre final : les photos et leurs sidecars</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="section-note">Tout ce qui est sous <code>work/</code> peut être supprimé : la commande qui en a besoin le recrée.</p>
+    </section>
+
+    <section id="depannage">
+      <h2>Dépannage</h2>
+      <dl class="trouble">
+        <div>
+          <dt>No manifest at … Run "npm run plan" first.</dt>
+          <dd><code>apply</code> et <code>sample</code> lisent le plan. Lancer <code>npm run plan</code>.</dd>
+        </div>
+        <div>
+          <dt>finished: … N failed</dt>
+          <dd>Relancer avec <code>npm run apply -- --retry-failed</code>. Les causes usuelles sont un original absent du disque ou un format qu'exiftool refuse.</dd>
+        </div>
+        <div>
+          <dt>No originals directory with year folders in: …</dt>
+          <dd>Le volume externe n'est pas monté, ou la préférence Local Storage de Lightroom a bougé. Vérifier le montage avant de forcer <code>LR_ORIGINALS</code>.</dd>
+        </div>
+        <div>
+          <dt>No .lrcat found under the export root.</dt>
+          <dd><code>verify</code> attend un catalogue Lightroom Classic sous <code>catalog/</code>. À créer depuis Classic avant de vérifier.</dd>
+        </div>
+        <div>
+          <dt>Un album du cloud n'a pas de dossier</dt>
+          <dd>Normal si toutes ses photos ont atterri ailleurs par la règle du dossier unique. Chercher le mot-clé <code>albums|&lt;nom&gt;</code> dans Classic plutôt qu'un dossier.</dd>
+        </div>
+      </dl>
+    </section>
+
+    <footer>Phase 1 — export et import Classic terminés. Phase 2 — serveur MCP en place.</footer>
+
+  </main>
+</div>
