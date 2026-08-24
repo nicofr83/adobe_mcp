@@ -55,6 +55,14 @@ export function colorName(r: number, g: number, b: number): string {
   return HUES.find(([bound]) => hue <= bound)?.[1] ?? 'red';
 }
 
+/** Normal photos answer in ~80ms; the 766 pre-decoded raws can be 50-megapixel PNGs and slower. */
+const DEFAULT_TIMEOUT_MS = 120_000;
+
+interface PendingRequest {
+  readonly resolve: (result: PassResult) => void;
+  readonly timer: NodeJS.Timeout;
+}
+
 /**
  * One long-lived helper process.
  *
@@ -66,29 +74,71 @@ export class ContentPass {
   // ChildProcessByStdio<..., null> rather than the all-piped ...WithoutNullStreams.
   private readonly child: ChildProcessByStdio<Writable, Readable, null>;
   private readonly lines: readline.Interface;
-  private queue: ((result: PassResult) => void)[] = [];
+  private readonly timeoutMs: number;
+  private queue: PendingRequest[] = [];
+  // Once false, run() never touches stdin again. Without this a write after the
+  // child has already died either fails silently (promise never settles) or
+  // throws EPIPE as an unhandled 'error' outside any catchable stack — both
+  // reproduced against the real helper crashing mid-batch.
+  private alive = true;
 
-  constructor(binary: string) {
+  constructor(binary: string, timeoutMs: number = DEFAULT_TIMEOUT_MS) {
+    this.timeoutMs = timeoutMs;
     this.child = spawn(binary, [], { stdio: ['pipe', 'pipe', 'inherit'] });
+
+    // A write after the child is already gone surfaces as an 'error' event
+    // (EPIPE) rather than a thrown exception, on both the process and the stream.
+    this.child.on('error', (err) => this.fail(`helper process error: ${err.message}`));
+    this.child.stdin.on('error', (err) => this.fail(`helper stdin error: ${err.message}`));
+    this.child.on('exit', () => this.fail('helper exited'));
+
     this.lines = readline.createInterface({ input: this.child.stdout });
     this.lines.on('line', (line) => {
-      this.queue.shift()?.(parsePassLine(line));
-    });
-    this.child.on('exit', () => {
-      for (const resolve of this.queue) resolve({ ok: false, error: 'helper exited' });
-      this.queue = [];
+      const pending = this.queue.shift();
+      if (!pending) {
+        // The binary answers one line per request line, so this should never
+        // fire. If it does, that is a desync worth knowing about over an
+        // unattended run rather than a line to swallow.
+        process.stderr.write(`contentpass: response with nothing pending, dropped: ${line.slice(0, 120)}\n`);
+        return;
+      }
+      clearTimeout(pending.timer);
+      pending.resolve(parsePassLine(line));
     });
   }
 
+  /** Marks the helper dead and settles every request still waiting, with the same message. */
+  private fail(message: string): void {
+    if (!this.alive) return;
+    this.alive = false;
+    for (const pending of this.queue) {
+      clearTimeout(pending.timer);
+      pending.resolve({ ok: false, error: message });
+    }
+    this.queue = [];
+  }
+
   run(path: string, thumb: string): Promise<PassResult> {
+    if (!this.alive) return Promise.resolve({ ok: false, error: 'helper exited' });
     return new Promise((resolve) => {
-      this.queue.push(resolve);
+      const timer = setTimeout(() => {
+        // Responses are paired to requests by queue position, not by id. A reply
+        // that arrived after this deadline would attach itself to whatever is
+        // sent next and silently mis-attribute every result after it — so a
+        // helper that missed one response can no longer be trusted to stay
+        // aligned, and the only safe move is to end it.
+        this.fail(`timed out after ${this.timeoutMs}ms`);
+        this.child.kill();
+      }, this.timeoutMs);
+      this.queue.push({ resolve, timer });
       this.child.stdin.write(`${JSON.stringify({ path, thumb })}\n`);
     });
   }
 
   close(): void {
-    this.child.stdin.end();
+    this.fail('helper closed');
     this.lines.close();
+    this.child.stdin.end();
+    this.child.kill();
   }
 }
