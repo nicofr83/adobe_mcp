@@ -80,7 +80,12 @@ export class ContentPass {
   // child has already died either fails silently (promise never settles) or
   // throws EPIPE as an unhandled 'error' outside any catchable stack — both
   // reproduced against the real helper crashing mid-batch.
-  private alive = true;
+  private _alive = true;
+
+  /** True until the helper dies or a request times out; false forever after. */
+  get alive(): boolean {
+    return this._alive;
+  }
 
   constructor(binary: string, timeoutMs: number = DEFAULT_TIMEOUT_MS) {
     this.timeoutMs = timeoutMs;
@@ -109,8 +114,8 @@ export class ContentPass {
 
   /** Marks the helper dead and settles every request still waiting, with the same message. */
   private fail(message: string): void {
-    if (!this.alive) return;
-    this.alive = false;
+    if (!this._alive) return;
+    this._alive = false;
     for (const pending of this.queue) {
       clearTimeout(pending.timer);
       pending.resolve({ ok: false, error: message });
@@ -119,7 +124,7 @@ export class ContentPass {
   }
 
   run(path: string, thumb: string): Promise<PassResult> {
-    if (!this.alive) return Promise.resolve({ ok: false, error: 'helper exited' });
+    if (!this._alive) return Promise.resolve({ ok: false, error: 'helper exited' });
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         // Responses are paired to requests by queue position, not by id. A reply

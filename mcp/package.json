@@ -7,6 +7,7 @@
   "bin": { "adobe-mcp": "src/index.ts" },
   "scripts": {
     "build-index": "tsx src/cli.ts build",
+    "build-content": "tsx src/cli.ts build-content",
     "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
