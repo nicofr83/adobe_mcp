@@ -34,7 +34,7 @@ a path. Keying on `sha256` — already present on `photos` and in
 
 | Signal | Coverage | Cost | Answers |
 |---|---|---|---|
-| OCR text | ~100 % | ~40 min | Recipes, screenshots, prescriptions, documents, signs |
+| OCR text | 15 % carry text | ~55 min | Prescriptions, screenshots, signs, recipes, capture notes |
 | Image embedding | 100 % | 1–3 h | "a red boat at sunset", "photos like this one" |
 | dHash | 100 % | free | Near-duplicates |
 | Dominant colour | 100 % | free | "the yellow ones" |
@@ -46,13 +46,20 @@ pass decodes once and emits everything.
 ### OCR
 
 macOS Vision, `VNRecognizeTextRequest`, `.accurate`, languages `fr-FR` then
-`en-US`. Free, on-device, ~50 ms per image. Reached through a small Swift helper
+`en-US`. Free, on-device, ~79 ms per image. Reached through a small Swift helper
 that reads paths on stdin and writes one JSON line per image — the same
 batching shape phase 1 uses for exiftool, for the same reason: process startup
 costs more than the work.
 
-`Gigi Recettes` alone is 726 photographed recipes. OCR is the highest
-value-per-hour signal in this library.
+Measured 2026-08-24 on 120 random photos through the compiled helper: 120/120
+decoded at **12.6 photos/s** (~55 min for the 41 953 distinct `sha256`), **15 %
+carry some text, 6 % carry 25 characters or more** — roughly 6 300 and 2 500
+photos. Prescriptions, screenshots, signs, written recipes, and astrophotography
+capture notes (`Pelican Nebula - 2min - 47ºN 3ºW - NOV. 28 2022`) — things no
+metadata field in this library holds.
+
+Note the album `Gigi Recettes` is mostly photographs of *dishes*, not of written
+recipes; an earlier draft of this spec claimed otherwise without measuring.
 
 ### Embeddings
 
@@ -72,8 +79,8 @@ without re-indexing, if memory ever matters. It will not at 44 MB.
 Fallback if a sample check disappoints: `google/siglip2-base-patch16-224` —
 Apache-2.0, no remote code, weaker on French. Only `MODEL` changes.
 
-Stored **int8-quantised with a per-vector scale**: 42 913 × 1024 dims = 44 MB,
-against 176 MB in float32. The server loads the whole set into a typed array at
+Stored **int8-quantised with a per-vector scale**: 41 953 distinct photos ×
+1024 dims = 43 MB, against 172 MB in float32. The server loads the whole set into a typed array at
 startup.
 
 **No ANN index.** At 43 k vectors a full scan is a few milliseconds, and brute
@@ -92,7 +99,7 @@ and re-indexable per photo rather than all-or-nothing.
 766 photos from `get_image` for no reason.
 
 All 766 raw originals are pre-decoded once to **lossless 16-bit PNG** under
-`work/raw-decoded/`, mirroring the relative path (~50 GB). The content pass and
+`work/raw-decoded/`, mirroring the relative path — 43 GB measured. The content pass and
 `get_image` read those instead of paying the raw decode repeatedly.
 
 Note: a decoded PNG holds *less* information than its CR2 — it bakes in Apple's
