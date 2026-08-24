@@ -37,6 +37,8 @@ Measured on 2026-08-23, not assumed. Re-measure before trusting.
 | Target volume | `/Volumes/OWC Envoy Ultra` — APFS, 733 GiB free |
 | Target root | `/Volumes/OWC Envoy Ultra/Pictures/lightroom` (holds `cache/` already) |
 | exiftool | 13.55 |
+| Raw decode | `sips` decodes **CR2, ORF and DNG natively** (ImageIO), 16-bit RGB sRGB, ~0.3 s for 12 MP. The `UNSUPPORTED` set in `mcp/src/tools/image.ts` is wrong and blocks 766 photos for nothing. |
+| Pre-decoded raw | `work/raw-decoded/` — 766 lossless 16-bit PNG mirroring the relative path under `originals/`, 43 GB, decoded 2026-08-24, 0 failures |
 
 The originals were relocated to the external volume on 2026-08-23 by changing
 Lightroom's Local Storage preference. **Source and export target now sit on the
@@ -170,3 +172,12 @@ no numbers.
   registered in `.mcp.json`. Specified in `mcp_spec.md`. It reads the cloud
   catalog, the face index and the Classic catalog together, joined on file path
   through `manifests/export.jsonl`.
+- Phase 3 (content index) — **specified, not started.** `content_index_spec.md`,
+  plan in `docs/superpowers/plans/2026-08-24-content-index.md`. OCR, multilingual
+  embeddings, dHash and dominant colour into `work/mcp-content.db`, a store no
+  build deletes, keyed by `sha256`. Prerequisite done: the 766 raw originals are
+  pre-decoded (see above).
+
+  The corpus is **immutable** — exported photos are never edited or removed, the
+  only change is new photos appearing under `originals/_root/*`. That is what
+  makes `sha256` the right key and every derived signal a one-shot.
