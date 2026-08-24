@@ -1,4 +1,5 @@
 #!/usr/bin/env -S npx tsx
+import path from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
@@ -72,7 +73,7 @@ server.tool(
 
 server.tool(
   'get_image',
-  'Returns a downscaled render of a photo so it can be looked at. Never the original. Proprietary raw (CR2, NEF, ARW…) cannot be rendered; use the path instead.',
+  'Returns a downscaled render of a photo so it can be looked at. Never the original. Video has no still to render; use the path instead.',
   {
     id: z.number().int(),
     maxEdge: z.number().int().min(64).max(2048).optional().describe('Longest edge in pixels, default 1024'),
@@ -81,7 +82,10 @@ server.tool(
     const row = db.prepare<[number], { path: string }>('SELECT path FROM photos WHERE id = ?').get(id);
     if (!row) return { content: [{ type: 'text' as const, text: `No photo with id ${id}` }], isError: true };
     try {
-      const image = await renderImage(row.path, maxEdge ?? 1024, paths.previewCache(config));
+      const image = await renderImage(
+        row.path, maxEdge ?? 1024, paths.previewCache(config),
+        paths.rawDecoded(config), path.join(config.targetRoot, 'originals'),
+      );
       return { content: [{ type: 'image' as const, data: image.base64, mimeType: image.mimeType }] };
     } catch (error) {
       return {
