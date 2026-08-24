@@ -7,7 +7,7 @@ import { buildFaceNames, FaceIndexReader } from '../catalog/faceIndex.ts';
 import { snapshotCatalog } from '../catalog/snapshot.ts';
 import { loadConfig, paths, type Config } from '../config.ts';
 import type { ManifestEntry, PhotoRecord } from '../domain/types.ts';
-import { attachContent, ftsCaption } from './content.ts';
+import { ftsCaption, loadContent } from './content.ts';
 import { buildAlbumIndex, toPhotoRecord } from './extract.ts';
 import { SCHEMA } from './schema.ts';
 
@@ -184,20 +184,12 @@ function writeAll(
 
   // The content store (OCR text, dominant colour) is a separate, optional pass — a
   // fresh clone must still produce a working index before anyone has run it.
-  const hasContent = attachContent(db, contentPath);
-  log(hasContent ? 'content store attached' : 'no content store, captions left empty');
-
-  const contentBySha = new Map<string, { text: string; colorName: string }>();
-  if (hasContent) {
-    const rows = db
-      .prepare(
-        `SELECT o.sha256 AS sha256, o.text AS text, coalesce(v.colorName, '') AS colorName
-           FROM content.ocr o LEFT JOIN content.visual v ON v.sha256 = o.sha256`,
-      )
-      .all() as { sha256: string; text: string; colorName: string }[];
-    for (const row of rows) contentBySha.set(row.sha256, { text: row.text, colorName: row.colorName });
-    log(`captions available for ${contentBySha.size} photos`);
-  }
+  const contentBySha = loadContent(contentPath);
+  log(
+    contentBySha === null
+      ? 'no content store, captions left empty'
+      : `content store loaded: captions available for ${contentBySha.size} photos`,
+  );
 
   const run = db.transaction((rows: readonly PhotoRecord[]) => {
     for (const record of rows) {
@@ -255,7 +247,8 @@ function writeAll(
         .join(' ');
       // Title/description come from the cloud catalog; OCR text and colour come from
       // the content store when it's been run. Same searchable column, three sources.
-      const content = record.sha256 === null ? undefined : contentBySha.get(record.sha256);
+      const content =
+        contentBySha === null || record.sha256 === null ? undefined : contentBySha.get(record.sha256);
       const ocrCaption = content === undefined ? '' : ftsCaption(content.text, content.colorName);
       const caption = [record.title, record.description, ocrCaption].filter(Boolean).join(' ');
       insertFts.run(
