@@ -122,10 +122,15 @@ func emit(_ object: [String: Any]) {
     fflush(stdout)
 }
 
-while let line = readLine(strippingNewline: true) {
+/// Handles exactly one request line and emits exactly one response line.
+/// Pulled out of the loop body so it can be run inside `autoreleasepool` —
+/// `continue` inside an `autoreleasepool` closure doesn't compile, since the
+/// closure isn't the loop body, so early-outs here use `return` instead and
+/// the pool just calls this once per line.
+func handle(_ line: String) {
     guard let data = line.data(using: .utf8),
           let request = try? JSONDecoder().decode(Request.self, from: data) else {
-        emit(["ok": false, "error": "bad request"]); continue
+        emit(["ok": false, "error": "bad request"]); return
     }
     // .applyOrientationProperty rotates pixels to match the EXIF orientation tag.
     // Without it, most of this library (iPhone HEIC/JPEG, rotation-tagged not rotated)
@@ -133,13 +138,25 @@ while let line = readLine(strippingNewline: true) {
     // than erroring, and a photo's dHash would disagree with its own upright copy.
     guard let image = CIImage(contentsOf: URL(fileURLWithPath: request.path),
                                options: [.applyOrientationProperty: true]) else {
-        emit(["ok": false, "error": "cannot decode \(request.path)"]); continue
+        emit(["ok": false, "error": "cannot decode \(request.path)"]); return
     }
     let (text, lang, blocks) = ocr(image)
     let (r, g, b) = dominant(image)
     guard writeThumb(image, to: request.thumb) else {
-        emit(["ok": false, "error": "cannot write thumb"]); continue
+        emit(["ok": false, "error": "cannot write thumb"]); return
     }
     emit(["ok": true, "ocr": text, "lang": lang as Any, "blocks": blocks,
           "dhash": String(format: "%016llx", dhash(image)), "r": r, "g": g, "b": b])
+}
+
+while let line = readLine(strippingNewline: true) {
+    // Swift command-line tools have no run loop, so nothing ever drains the
+    // top-level autorelease pool: every autoreleased Core Image / Vision
+    // object from a request stays alive for the process's whole lifetime.
+    // Invisible for a handful of photos, ~0.8 MB/photo across 41k — enough
+    // to OOM-kill a 55-minute run partway through. One pool per request
+    // releases everything that request allocated as soon as it's done.
+    autoreleasepool {
+        handle(line)
+    }
 }
