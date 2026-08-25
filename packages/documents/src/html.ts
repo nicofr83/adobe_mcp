@@ -30,7 +30,12 @@ export function readHtml(filePath: string): string {
   const stripped = raw
     .replace(/<(script|style)\b[\s\S]*?<\/\1>/giu, ' ')
     .replace(/<br\s*\/?>/giu, '\n')
-    .replace(/<\/(p|div|tr|h[1-6])>/giu, '\n\n')
+    // Closing tags mark a break, but a FrontPage heading or list item often has
+    // no closing tag before it — the prior sentence runs straight into
+    // "<h2>TITRE</h2>" or "<li>Item" with nothing to catch on the way in. The
+    // opening tags need the same break rule as the closing ones.
+    .replace(/<(h[1-6]|li|ul|ol)\b[^>]*>/giu, '\n\n')
+    .replace(/<\/(p|div|tr|h[1-6]|li|ul|ol)>/giu, '\n\n')
     .replace(/<[^>]+>/gu, ' ');
   return decodeEntities(stripped)
     .replace(/[ \t ]+/gu, ' ')
@@ -38,15 +43,22 @@ export function readHtml(filePath: string): string {
     .trim();
 }
 
-/** The nav bar every page repeats, which is a table of contents, not prose. */
+// The text-crumb nav bar ("Accueil | 1958-1998 | ...") never appears in this
+// corpus — these six pages use FrontPage image buttons instead, whose labels
+// live in alt attributes that tag-stripping already discards. Kept for any
+// page ingested later that does carry this bar; BACK_TO_TOP carries the
+// weight for the current corpus.
 const NAV = /Accueil\s*\|/u;
+
+/** The "back to top" anchor link every page repeats, not narrative text. */
+const BACK_TO_TOP = /^<Retour en haut de page>$/u;
 
 /** A paragraph is a run of lines between blank lines, rewrapped to one line. */
 export function splitParagraphs(text: string): string[] {
   return text
     .split(/\n{2,}/u)
     .map((p) => p.replace(/\n/gu, ' ').replace(/ {2,}/gu, ' ').trim())
-    .filter((p) => p.length > 0 && !NAV.test(p));
+    .filter((p) => p.length > 0 && !NAV.test(p) && !BACK_TO_TOP.test(p));
 }
 
 export interface HtmlSource {
@@ -65,6 +77,11 @@ export function ingestHtml(db: Database.Database, source: HtmlSource): number {
       author: 'Nicolas CUVILLIER', sourcePath: source.relPath,
       pageCount: null, sha256: sha256File(source.filePath),
     });
+    // putPassage only upserts. A re-ingest that splits into fewer paragraphs
+    // than before — a filter rule tightened, say — must not leave the tail of
+    // the previous run's passages behind under stale ids.
+    db.prepare('DELETE FROM passages WHERE documentId = @documentId AND ordinal > @lastOrdinal')
+      .run({ documentId: source.id, lastOrdinal: paragraphs.length });
     paragraphs.forEach((text, i) => {
       putPassage(db, {
         id: `${source.id}/${String(i + 1).padStart(3, '0')}`,

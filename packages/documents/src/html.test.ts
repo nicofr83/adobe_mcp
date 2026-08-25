@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { readHtml, splitParagraphs } from './html.ts';
+import { ingestHtml, readHtml, splitParagraphs } from './html.ts';
+import { openDocumentStore } from './store.ts';
 
 let dir: string;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'html-test-')); });
@@ -38,6 +39,27 @@ describe('readHtml', () => {
     fs.writeFileSync(p, '<p>rest&eacute;s &agrave; Trinidad &amp; Tobago</p>', 'latin1');
     expect(readHtml(p)).toContain('restés à Trinidad & Tobago');
   });
+
+  it('breaks a paragraph before a heading, even glued to the prior sentence', () => {
+    // FrontPage headers sit directly after the preceding text with no closing
+    // tag between them — the source runs "...manoeuvrer.<h2>EQUIPEMENT...".
+    // Only the opening <h2> can mark that boundary.
+    const p = path.join(dir, 'd.htm');
+    fs.writeFileSync(p, '<p>Fin de la phrase.<h2>TITRE DE SECTION</h2><p>Suite.</p>', 'latin1');
+    const paragraphs = splitParagraphs(readHtml(p));
+    expect(paragraphs).toEqual(['Fin de la phrase.', 'TITRE DE SECTION', 'Suite.']);
+  });
+
+  it('breaks each list item into its own paragraph', () => {
+    const p = path.join(dir, 'e.htm');
+    fs.writeFileSync(
+      p,
+      '<p>Avant.</p><ul><li>Un</li><li>Deux</li><li>Trois</li></ul><p>Apr&egrave;s.</p>',
+      'latin1',
+    );
+    const paragraphs = splitParagraphs(readHtml(p));
+    expect(paragraphs).toEqual(['Avant.', 'Un', 'Deux', 'Trois', 'Après.']);
+  });
 });
 
 describe('splitParagraphs', () => {
@@ -56,5 +78,34 @@ describe('splitParagraphs', () => {
     // site's table of contents into eleven passages.
     const text = 'Le vrai texte du récit.\n\nAccueil | 1958-1998 | 1998-1999 | Photos | Favoris';
     expect(splitParagraphs(text)).toEqual(['Le vrai texte du récit.']);
+  });
+
+  it('drops the "back to top" boilerplate, which repeats across pages', () => {
+    // <Retour en haut de page> is a page-internal anchor link, not narrative
+    // text; several pages in this corpus repeat it multiple times.
+    const text = 'Le vrai texte du récit.\n\n<Retour en haut de page>\n\nLa suite du récit.';
+    expect(splitParagraphs(text)).toEqual(['Le vrai texte du récit.', 'La suite du récit.']);
+  });
+});
+
+describe('ingestHtml', () => {
+  it('removes stale passages when a re-ingest produces fewer paragraphs', () => {
+    // putPassage only upserts; a re-ingest that yields fewer paragraphs than
+    // the previous run (a filter rule tightened, a boilerplate line dropped)
+    // must not leave the previous run's tail behind under stale ids.
+    const htmlPath = path.join(dir, 'f.htm');
+    const dbPath = path.join(dir, 'documents.db');
+    const source = { id: 'web/test', title: 'Test', filePath: htmlPath, relPath: 'web_site/1999/f.htm' };
+    const db = openDocumentStore(dbPath);
+
+    fs.writeFileSync(htmlPath, '<p>Un.</p><p>Deux.</p><p>Trois.</p>', 'latin1');
+    expect(ingestHtml(db, source)).toBe(3);
+
+    fs.writeFileSync(htmlPath, '<p>Un seul.</p>', 'latin1');
+    expect(ingestHtml(db, source)).toBe(1);
+
+    const rows = db.prepare('SELECT id FROM passages WHERE documentId = ?').all('web/test');
+    expect(rows).toEqual([{ id: 'web/test/001' }]);
+    db.close();
   });
 });
