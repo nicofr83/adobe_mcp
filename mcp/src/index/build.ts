@@ -7,7 +7,7 @@ import { buildFaceNames, FaceIndexReader } from '../catalog/faceIndex.ts';
 import { snapshotCatalog } from '../catalog/snapshot.ts';
 import { loadConfig, paths, type Config } from '../config.ts';
 import type { ManifestEntry, PhotoRecord } from '../domain/types.ts';
-import { ftsCaption, loadContent } from './content.ts';
+import { ftsOcr, loadContent } from './content.ts';
 import { buildAlbumIndex, toPhotoRecord } from './extract.ts';
 import { SCHEMA } from './schema.ts';
 
@@ -178,8 +178,8 @@ function writeAll(
     'INSERT INTO photo_tags(photoId, tagId, confidence) VALUES (?, ?, ?)',
   );
   const insertFts = db.prepare(
-    `INSERT INTO photos_fts(rowid, path, groupName, albumPath, place, people, tags, caption)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO photos_fts(rowid, path, groupName, albumPath, place, people, tags, caption, ocr)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
 
   // The content store (OCR text, dominant colour) is a separate, optional pass — a
@@ -245,12 +245,14 @@ function writeAll(
       const place = [record.city, record.state, record.country, record.sublocation]
         .filter((v): v is string => v !== null)
         .join(' ');
-      // Title/description come from the cloud catalog; OCR text and colour come from
-      // the content store when it's been run. Same searchable column, three sources.
+      // Two columns, because they answer different questions. `caption` describes
+      // the photo — title and description from the cloud catalog, dominant colour
+      // from the content store. `ocr` is the text printed inside the picture, and
+      // nothing else: a search for words in the image must not match a colour name.
       const content =
         contentBySha === null || record.sha256 === null ? undefined : contentBySha.get(record.sha256);
-      const ocrCaption = content === undefined ? '' : ftsCaption(content.text, content.colorName);
-      const caption = [record.title, record.description, ocrCaption].filter(Boolean).join(' ');
+      const caption = [record.title, record.description, content?.colorName].filter(Boolean).join(' ');
+      const ocr = content === undefined ? '' : ftsOcr(content.text);
       insertFts.run(
         id,
         record.path,
@@ -260,6 +262,7 @@ function writeAll(
         [...names].join(' '),
         tagNames.join(' '),
         caption,
+        ocr,
       );
     }
   });

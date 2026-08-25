@@ -2,18 +2,18 @@ import fs from 'node:fs';
 import { openContentReader } from '../content/store.ts';
 
 /** One screenshot of a manual should not outweigh a thousand photos in FTS ranking. */
-const MAX_CAPTION = 4000;
+const MAX_OCR = 4000;
 
 /**
- * The colour word goes first because the cap truncates the tail. Behind 4000
- * characters of OCR it is the first thing lost, and a photo whose text happens
- * to be long would silently stop answering "the green ones" — a cheap one-word
- * signal dropped to make room for the 4000th character of a scanned manual.
+ * The OCR text, flattened and capped, for its own FTS column.
+ *
+ * The colour word used to share this string and is now indexed under `caption`
+ * instead: a search for text printed in a photo must not match its dominant
+ * colour. While they were together, `inImage: "grey"` returned 24 056 photos —
+ * three times the entire text-bearing corpus.
  */
-export function ftsCaption(ocrText: string, colorName: string | null): string {
-  const flat = ocrText.replace(/\s+/gu, ' ').trim();
-  const parts = [colorName ?? '', flat].filter((p) => p.length > 0);
-  return parts.join(' ').slice(0, MAX_CAPTION);
+export function ftsOcr(ocrText: string): string {
+  return ocrText.replace(/\s+/gu, ' ').trim().slice(0, MAX_OCR);
 }
 
 export interface ContentCaption {

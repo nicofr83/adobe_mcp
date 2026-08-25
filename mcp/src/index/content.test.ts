@@ -4,32 +4,31 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { openContentStore, putOcr, putVisual, openContentReader } from '../content/store.ts';
-import { ftsCaption, loadContent } from './content.ts';
+import { ftsOcr, loadContent } from './content.ts';
 
-describe('ftsCaption', () => {
-  it('joins OCR text and colour into one searchable field', () => {
-    expect(ftsCaption('250 g de farine', 'yellow')).toBe('yellow 250 g de farine');
+describe('ftsOcr', () => {
+  it('returns the OCR text alone — the colour is indexed under caption instead', () => {
+    // While colour shared this column, `inImage: "grey"` matched 24 056 photos
+    // against a text-bearing corpus of 7 785.
+    expect(ftsOcr('250 g de farine')).toBe('250 g de farine');
   });
 
   it('collapses newlines, which FTS would otherwise keep as-is', () => {
-    expect(ftsCaption('ligne un\nligne deux', null)).toBe('ligne un ligne deux');
+    expect(ftsOcr('ligne un\nligne deux')).toBe('ligne un ligne deux');
   });
 
   it('returns an empty string when there is nothing to say', () => {
-    expect(ftsCaption('', null)).toBe('');
+    expect(ftsOcr('')).toBe('');
   });
 
   it('caps runaway OCR so one screenshot of a wall of text cannot dominate the index', () => {
-    expect(ftsCaption('mot '.repeat(5000), null).length).toBeLessThanOrEqual(4000);
+    expect(ftsOcr('mot '.repeat(5000)).length).toBeLessThanOrEqual(4000);
   });
 
-  it('keeps the colour when the OCR text alone overflows the cap', () => {
-    // 22 photos in the live library carry 4000+ characters of text. Appending the
-    // colour would have put it past the cut, losing "green" on exactly the photos
-    // that have the most to say.
-    const caption = ftsCaption('mot '.repeat(5000), 'green');
-    expect(caption.startsWith('green ')).toBe(true);
-    expect(caption.length).toBeLessThanOrEqual(4000);
+  it('never carries a colour word, whatever the text length', () => {
+    // The cap used to decide whether the colour survived; now it cannot appear
+    // here at all, so the 24 photos with 4000+ characters are no longer a case.
+    expect(ftsOcr('mot '.repeat(5000))).not.toContain('green');
   });
 });
 

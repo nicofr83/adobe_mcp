@@ -22,7 +22,7 @@ beforeEach(() => {
     CREATE TABLE photo_people(photoId INTEGER, personId INTEGER);
     CREATE TABLE people(id INTEGER PRIMARY KEY, name TEXT);
     CREATE VIRTUAL TABLE photos_fts USING fts5(
-      path, groupName, albumPath, place, people, tags, caption,
+      path, groupName, albumPath, place, people, tags, caption, ocr,
       content='', tokenize='unicode61 remove_diacritics 2');
   `);
   db.prepare('INSERT INTO photos(id, path, albumPath) VALUES (1, ?, ?)')
@@ -30,11 +30,12 @@ beforeEach(() => {
   db.prepare('INSERT INTO photos(id, path, albumPath) VALUES (2, ?, ?)')
     .run('/x/Nico Ipad/page.jpg', 'Nico Ipad');
   const fts = db.prepare(
-    'INSERT INTO photos_fts(rowid, path, groupName, albumPath, place, people, tags, caption) ' +
-      "VALUES (?, ?, '', ?, '', '', '', ?)",
+    'INSERT INTO photos_fts(rowid, path, groupName, albumPath, place, people, tags, caption, ocr) ' +
+      "VALUES (?, ?, '', ?, '', '', '', ?, ?)",
   );
-  fts.run(1, '/x/Gigi Recettes/dish.jpg', 'Gigi Recettes', 'orange');
-  fts.run(2, '/x/Nico Ipad/page.jpg', 'Nico Ipad', 'white recette du flan coco');
+  //                                          caption (title/desc/colour) | ocr
+  fts.run(1, '/x/Gigi Recettes/dish.jpg', 'Gigi Recettes', 'orange', '');
+  fts.run(2, '/x/Nico Ipad/page.jpg', 'Nico Ipad', 'white', 'recette du flan coco');
 });
 
 const ids = (args: Parameters<typeof searchPhotos>[1]): number[] =>
@@ -60,9 +61,40 @@ describe('searchPhotos text filters', () => {
     expect(ids({ inImage: 'recette', album: 'Nico Ipad' })).toEqual([2]);
   });
 
-  it('leaves the result unfiltered when the term is blank or pure punctuation', () => {
+  it('matches nothing when every character of the term was stripped', () => {
+    // Not the whole library: a filter the caller asked for must narrow or come
+    // back empty. Returning all 42 913 photos reads as "they all contain this".
+    expect(ids({ inImage: '-*-' })).toEqual([]);
+    expect(ids({ text: '"*^:()-' })).toEqual([]);
+    // A blank string is not a filter at all, and stays inert.
     expect(ids({ inImage: '   ' })).toEqual([1, 2]);
-    expect(ids({ inImage: '-*-' })).toEqual([1, 2]);
+  });
+
+  it('does not match the dominant colour, which describes the photo not its text', () => {
+    // Photo 1 is orange and holds no text; photo 2 is white and holds the words.
+    // While colour shared the OCR column, inImage:"grey" returned 24 056 photos
+    // against a text-bearing corpus of 7 785.
+    expect(ids({ inImage: 'orange' })).toEqual([]);
+    expect(ids({ inImage: 'white' })).toEqual([]);
+    expect(ids({ text: 'orange' })).toEqual([1]);
+  });
+
+  it('does not match a title or description, which are not printed in the photo', () => {
+    db.prepare("INSERT INTO photos(id, path, albumPath) VALUES (3, '/x/m27.png', 'astro')").run();
+    db.prepare(
+      'INSERT INTO photos_fts(rowid, path, groupName, albumPath, place, people, tags, caption, ocr) ' +
+        "VALUES (3, '/x/m27.png', '', 'astro', '', '', '', ?, '')",
+    ).run("M27 - Nébuleuse de l'haltère");
+    expect(ids({ inImage: 'Nebuleuse' })).toEqual([]);
+    expect(ids({ text: 'Nebuleuse' })).toEqual([3]);
+  });
+
+  it('survives a control character instead of throwing out of the tool handler', () => {
+    // A NUL truncates the query at the C string boundary, mid-literal, and SQLite
+    // raises "unterminated string" from a handler that does not catch it.
+    expect(() => ids({ inImage: 'flan\u0000coco' })).not.toThrow();
+    expect(() => ids({ text: 'a\u0000b' })).not.toThrow();
+    expect(ids({ inImage: 'flan\u0000coco' })).toEqual([2]);
   });
 
   it('does not let an inImage term leak into the other columns', () => {

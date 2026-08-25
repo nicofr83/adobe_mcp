@@ -41,16 +41,20 @@ const SORTS: Record<string, string> = {
  * Escapes a user string for FTS5, which would otherwise read `-` and `*` as syntax.
  *
  * `column` restricts the match to one FTS column. Without it a term matches
- * anywhere, and a folder name beats the picture: "recette" returns 731 photos
- * because they sit in `Gigi Recettes/`, while only 49 carry the word in the
- * image itself. Both are legitimate answers to different questions, so the
- * caller picks.
+ * anywhere, and a folder name beats the picture: "recette" returns 745 photos
+ * because they sit in `Gigi Recettes/`, while 69 carry the word in the image
+ * itself. Both are legitimate answers to different questions, so the caller picks.
+ *
+ * Control characters are stripped alongside the FTS metacharacters: a NUL byte
+ * truncates the query at the C string boundary, mid-literal, and SQLite raises
+ * "unterminated string" out of a tool handler that does not catch it.
  */
 function ftsQuery(text: string, column?: string): string {
   const prefix = column === undefined ? '' : `${column} : `;
   const terms = text
+    // eslint-disable-next-line no-control-regex
     .split(/\s+/u)
-    .map((t) => t.replace(/["*^:()-]/gu, ' ').trim())
+    .map((t) => t.replace(/["*^:()-]|[\u0000-\u001f\u007f]/gu, ' ').trim())
     .filter((t) => t.length > 0)
     .map((t) => `${prefix}"${t}"*`);
   return terms.join(' AND ');
@@ -140,19 +144,27 @@ function buildClauses(args: SearchArgs): Clauses {
     params['tagConfidenceMin'] = args.tagConfidenceMin ?? null;
   }
 
+  // A filter the caller asked for must narrow or match nothing — never silently
+  // vanish. `inImage: "*"` strips to no usable term, and dropping the clause
+  // returned the whole library, which reads as "42 913 photos contain this text".
+  // `0` rather than a sentinel FTS query: there is no token guaranteed absent
+  // from a corpus of 42 913 photos, and the obvious candidate would embed the
+  // NUL byte this function exists to strip.
   if (args.text !== undefined && args.text.trim().length > 0) {
     const query = ftsQuery(args.text);
-    if (query.length > 0) {
+    if (query.length === 0) where.push('0');
+    else {
       where.push('p.id IN (SELECT rowid FROM photos_fts WHERE photos_fts MATCH @fts)');
       params['fts'] = query;
     }
   }
 
   if (args.inImage !== undefined && args.inImage.trim().length > 0) {
-    const query = ftsQuery(args.inImage, 'caption');
-    if (query.length > 0) {
-      where.push('p.id IN (SELECT rowid FROM photos_fts WHERE photos_fts MATCH @ftsCaption)');
-      params['ftsCaption'] = query;
+    const query = ftsQuery(args.inImage, 'ocr');
+    if (query.length === 0) where.push('0');
+    else {
+      where.push('p.id IN (SELECT rowid FROM photos_fts WHERE photos_fts MATCH @ftsOcr)');
+      params['ftsOcr'] = query;
     }
   }
 

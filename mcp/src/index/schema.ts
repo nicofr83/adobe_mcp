@@ -109,8 +109,13 @@ CREATE TABLE IF NOT EXISTS photo_tags(
 CREATE INDEX IF NOT EXISTS photo_tags_photo ON photo_tags(photoId);
 CREATE INDEX IF NOT EXISTS photo_tags_tag   ON photo_tags(tagId, confidence);
 
+-- ocr is its own column, not part of caption, because they answer different
+-- questions. caption describes a photo (title, description, dominant colour);
+-- ocr is what is printed inside it. Folding them together made a search for
+-- text in the image also match the colour word, so "grey" returned 24 056 photos
+-- against a text-bearing corpus of 7 785.
 CREATE VIRTUAL TABLE IF NOT EXISTS photos_fts USING fts5(
-  path, groupName, albumPath, place, people, tags, caption,
+  path, groupName, albumPath, place, people, tags, caption, ocr,
   content='', tokenize='unicode61 remove_diacritics 2'
 );
 `;

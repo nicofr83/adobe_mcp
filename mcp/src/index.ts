@@ -23,7 +23,7 @@ const json = (value: unknown) => ({
 
 const searchShape = {
   text: z.string().optional().describe('Free text over path, outing, album, place, people, tags, title, description and text read out of the image'),
-  inImage: z.string().optional().describe('Text read out of the image itself by OCR — 7 785 photos carry some. Use this rather than `text` when the words should be IN the picture: `text: "recette"` also matches every photo in a folder named Recettes, `inImage: "recette"` does not.'),
+  inImage: z.string().optional().describe('Text read out of the image itself by OCR, and nothing else — not the album, not the title, not the dominant colour. 7 785 photos carry some. Use this rather than `text` when the words must be IN the picture: `text: "recette"` returns 745 photos because they sit in a folder named Recettes, `inImage: "recette"` returns the 69 that show the word.'),
   year: z.number().int().optional(),
   month: z.number().int().min(1).max(12).optional(),
   dateFrom: z.string().optional().describe('ISO date, inclusive'),

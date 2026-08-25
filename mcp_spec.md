@@ -126,7 +126,7 @@ and a plain read can see a torn database.
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `search_photos` | any of: `text`, `year`, `month`, `dateFrom`/`dateTo`, `group`, `album`, `person`, `city`, `country`, `bbox`, `camera`, `lens`, `isoMin`/`isoMax`, `ratingMin`, `flag`, `tag`, `tagConfidenceMin`, `aestheticsMin`, `format`; plus `limit`, `offset`, `sort` | paged photo summaries: id, path, date, group, album, people, place, rating |
+| `search_photos` | any of: `text`, `inImage`, `year`, `month`, `dateFrom`/`dateTo`, `group`, `album`, `person`, `city`, `country`, `bbox`, `camera`, `lens`, `isoMin`/`isoMax`, `ratingMin`, `flag`, `tag`, `tagConfidenceMin`, `aestheticsMin`, `format`; plus `limit`, `offset`, `sort` | paged photo summaries: id, path, date, group, album, people, place, rating |
 | `get_photo` | `id` | everything the index holds for one photo, including face boxes and tag confidences |
 | `get_image` | `id`, `maxEdge` (default 1024) | base64 image — **from a preview or a downscaled render, never the original** |
 | `list_people` | `q?`, `limit?` | named people with photo counts |
@@ -134,7 +134,25 @@ and a plain read can see a torn database.
 | `list_groups` | `year?` | distinct outing names with date ranges and counts |
 | `list_places` | `level` (`city`/`state`/`country`) | places with counts |
 | `stats` | `by` (`year`/`camera`/`lens`/`country`/`person`/`group`) | counts, plus duplicate detection over `sha256` |
+| `find_duplicates` | `maxDistance?` (default 0), `limit?` | near-identical photos by Hamming distance over dHash; 2 284 pairs at distance 0, of which 975 are byte-identical |
 | `timeline` | `granularity` (`year`/`month`), filters as `search_photos` | counts per bucket |
+
+### `text` and `inImage` are different questions
+
+`text` matches everywhere — path, outing, album, place, people, tags, title,
+description, dominant colour. `inImage` matches **only what OCR read inside the
+picture**.
+
+The distinction is not cosmetic. `text: "recette"` returns 745 photos because
+they sit in a folder named `Gigi Recettes`; `inImage: "recette"` returns the 69
+that show the word. Both are right answers to different questions, so the caller
+chooses rather than the server guessing.
+
+For the same reason OCR has its **own FTS column**, separate from `caption`.
+While the two shared one column, `inImage: "grey"` matched 24 056 photos — three
+times the entire text-bearing corpus — because the dominant-colour word lived
+there too, and a title like `M27 - Nébuleuse de l'haltère` made a photo with no
+text at all answer a search for text in the image.
 
 ### Rules the tools follow
 
