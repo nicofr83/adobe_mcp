@@ -2826,7 +2826,7 @@ export async function transcribeOne(
   let reply: string;
   try {
     reply = await transcribePage(imagePath, prompt, {
-      client: opts.client, ...(opts.model === undefined ? {} : { model: opts.model }),
+      ...(opts.client === undefined ? {} : { client: opts.client }), ...(opts.model === undefined ? {} : { model: opts.model }),
     });
   } catch (error) {
     // One page failing must not end the pass. Nothing was stored, so the page
@@ -2906,7 +2906,7 @@ function storeTable(db: Database.Database, page: PendingPage, reply: string): Pa
 - [ ] **Step 4: Run the tests**
 
 Run: `npx vitest run src/transcribe.test.ts && npx tsc --noEmit`
-Expected: 8 passed, no type errors.
+Expected: 10 passed, no type errors.
 
 - [ ] **Step 5: Wire the CLI**
 
