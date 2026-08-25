@@ -11,6 +11,8 @@ const log = (message: string): void => {
   process.stdout.write(`${message}\n`);
 };
 
+const plural = (n: number, word: string): string => (n === 1 ? word : `${word}s`);
+
 export interface PendingPhoto {
   readonly sha256: string;
   readonly path: string;
@@ -56,7 +58,7 @@ export async function runBuildContent(options: { readonly force: boolean }): Pro
   const store = openContentStore(paths.contentDb(config));
   const known = options.force ? new Set<string>() : knownShas(store, 'visual');
   const pending = selectPending(all, known);
-  log(`${all.length} photos, ${all.length - pending.length} already done, ${pending.length} to do`);
+  log(`${all.length} ${plural(all.length, 'photo')}, ${all.length - pending.length} already done, ${pending.length} to do`);
   if (pending.length === 0) {
     store.close();
     return;
@@ -157,12 +159,20 @@ export async function runBuildContent(options: { readonly force: boolean }): Pro
   log(`\nfinished: ${done} done, ${failed} failed, ${skipped} skipped`);
   if (thumbFailures > 0) {
     // The stage-A signals for these photos are stored; only the thumbnails are
-    // missing, and stage B is what needs them. Re-run with --force to redo them.
-    log(`${thumbFailures} thumbnails could not be written — the OCR and hashes were still stored`);
+    // missing, and stage B is what needs them. Their rows exist, so a plain
+    // re-run skips them — only --force can produce the missing thumbnails.
+    log(`${thumbFailures} ${plural(thumbFailures, 'thumbnail')} could not be written — ` +
+        'the OCR and hashes were still stored; only --force will produce them');
   }
+  // A photo that failed to decode and one this pass could never open are the
+  // same problem to a caller: nothing was stored, and the next run will hit it
+  // again. Both exit non-zero, for the reason the early-stop exit exists — a
+  // script cannot read these lines, and silence reads as success.
   if (unreachable > 0) {
-    log(`${unreachable} photos unreachable — the index lists them, this pass could not open them`);
-    process.exitCode = 1;
+    log(`${unreachable} ${plural(unreachable, 'photo')} unreachable — ` +
+        'listed in the index, but this pass could not open the file');
   }
-  log(`thumbnails in ${scratch} — stage B consumes them`);
+  if (unreachable > 0 || failed > 0) process.exitCode = 1;
+
+  if (thumbFailures < done) log(`thumbnails in ${scratch} — stage B consumes them`);
 }

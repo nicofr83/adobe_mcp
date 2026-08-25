@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3';
 
 export interface SearchArgs {
   text?: string;
+  inImage?: string;
   year?: number;
   month?: number;
   dateFrom?: string;
@@ -36,13 +37,22 @@ const SORTS: Record<string, string> = {
   path: 'p.path',
 };
 
-/** Escapes a user string for FTS5, which would otherwise read `-` and `*` as syntax. */
-function ftsQuery(text: string): string {
+/**
+ * Escapes a user string for FTS5, which would otherwise read `-` and `*` as syntax.
+ *
+ * `column` restricts the match to one FTS column. Without it a term matches
+ * anywhere, and a folder name beats the picture: "recette" returns 731 photos
+ * because they sit in `Gigi Recettes/`, while only 49 carry the word in the
+ * image itself. Both are legitimate answers to different questions, so the
+ * caller picks.
+ */
+function ftsQuery(text: string, column?: string): string {
+  const prefix = column === undefined ? '' : `${column} : `;
   const terms = text
     .split(/\s+/u)
     .map((t) => t.replace(/["*^:()-]/gu, ' ').trim())
     .filter((t) => t.length > 0)
-    .map((t) => `"${t}"*`);
+    .map((t) => `${prefix}"${t}"*`);
   return terms.join(' AND ');
 }
 
@@ -135,6 +145,14 @@ function buildClauses(args: SearchArgs): Clauses {
     if (query.length > 0) {
       where.push('p.id IN (SELECT rowid FROM photos_fts WHERE photos_fts MATCH @fts)');
       params['fts'] = query;
+    }
+  }
+
+  if (args.inImage !== undefined && args.inImage.trim().length > 0) {
+    const query = ftsQuery(args.inImage, 'caption');
+    if (query.length > 0) {
+      where.push('p.id IN (SELECT rowid FROM photos_fts WHERE photos_fts MATCH @ftsCaption)');
+      params['ftsCaption'] = query;
     }
   }
 

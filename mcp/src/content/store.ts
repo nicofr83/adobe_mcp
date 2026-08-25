@@ -32,6 +32,18 @@ export function openContentStore(path: string): Database.Database {
   return db;
 }
 
+/**
+ * The one place the content store is opened for reading.
+ *
+ * Every reader goes through here so the read-only flag is asserted once, on a
+ * function under test, rather than repeated at each call site where a later
+ * edit could quietly drop it. An hour of compute sits behind this handle and no
+ * reader has any business writing to it.
+ */
+export function openContentReader(path: string): Database.Database {
+  return new Database(path, { readonly: true, fileMustExist: true });
+}
+
 const now = (): string => new Date().toISOString();
 
 export function putOcr(db: Database.Database, row: OcrRow): void {

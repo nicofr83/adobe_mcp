@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import Database from 'better-sqlite3';
+import { openContentReader } from './store.ts';
 
 const MASK = 0xffffffffffffffffn;
 
@@ -70,7 +71,7 @@ export function findDuplicates(
 ): DuplicateGroup[] {
   if (!fs.existsSync(contentPath)) return [];
 
-  const content = new Database(contentPath, { readonly: true, fileMustExist: true });
+  const content = openContentReader(contentPath);
   let hashBySha: Map<string, bigint>;
   try {
     const rows = content

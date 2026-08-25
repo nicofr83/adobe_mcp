@@ -22,7 +22,8 @@ const json = (value: unknown) => ({
 });
 
 const searchShape = {
-  text: z.string().optional().describe('Free text over path, outing, album, place, people and tags'),
+  text: z.string().optional().describe('Free text over path, outing, album, place, people, tags, title, description and text read out of the image'),
+  inImage: z.string().optional().describe('Text read out of the image itself by OCR — 7 785 photos carry some. Use this rather than `text` when the words should be IN the picture: `text: "recette"` also matches every photo in a folder named Recettes, `inImage: "recette"` does not.'),
   year: z.number().int().optional(),
   month: z.number().int().min(1).max(12).optional(),
   dateFrom: z.string().optional().describe('ISO date, inclusive'),
@@ -54,7 +55,7 @@ const searchShape = {
 
 server.tool(
   'search_photos',
-  'Search the Lightroom library. Combine any filters: text, date, outing, album, person, place, camera, rating, keyword or auto-tag. Returns paged summaries with the file path.',
+  'Search the Lightroom library. Combine any filters: text, text read out of the image (OCR), date, outing, album, person, place, camera, rating, keyword or auto-tag. Returns paged summaries with the file path.',
   searchShape,
   async (args) => json(searchPhotos(db, args as SearchArgs)),
 );

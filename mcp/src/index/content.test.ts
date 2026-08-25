@@ -3,8 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
-import { openContentStore, putOcr, putVisual } from '../content/store.ts';
-import { ftsCaption, loadContent, openContentReader } from './content.ts';
+import { openContentStore, putOcr, putVisual, openContentReader } from '../content/store.ts';
+import { ftsCaption, loadContent } from './content.ts';
 
 describe('ftsCaption', () => {
   it('joins OCR text and colour into one searchable field', () => {

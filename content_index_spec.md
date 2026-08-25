@@ -30,6 +30,13 @@ a path. Keying on `sha256` — already present on `photos` and in
   from the content store;
 - a duplicate file is computed once and serves both rows.
 
+One exception, for raw only. The pass reads the pre-decoded PNG when it exists
+and the original raw otherwise; the two demosaics disagree slightly — 7 bits of
+dHash and one unit per channel on a measured CR2 — so a raw's row depends on
+which decode produced it, not on its bytes alone. It only matters across time,
+since two copies of one file share a `sha256` and are computed once. All 766
+raws here have their PNG, so no stored row came from the fallback.
+
 ## Signals
 
 | Signal | Coverage | Cost | Answers |

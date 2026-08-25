@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import Database from 'better-sqlite3';
+import { openContentReader } from '../content/store.ts';
 
 /** One screenshot of a manual should not outweigh a thousand photos in FTS ranking. */
 const MAX_CAPTION = 4000;
@@ -34,18 +34,6 @@ export interface ContentCaption {
  * fresh clone of this repo has to produce a working server before anyone has run
  * a three-hour pass — so this returns null rather than throwing.
  */
-/**
- * The one place the content store is opened for reading.
- *
- * Exported so a test can assert on the connection itself. Asserting that some
- * *other* read-only connection rejects writes proves nothing about this one — a
- * prior version of that test passed unchanged against a `loadContent` that
- * opened the store read-write and inserted a row.
- */
-export function openContentReader(contentPath: string): Database.Database {
-  return new Database(contentPath, { readonly: true, fileMustExist: true });
-}
-
 export function loadContent(contentPath: string): Map<string, ContentCaption> | null {
   if (!fs.existsSync(contentPath)) return null;
   const db = openContentReader(contentPath);
