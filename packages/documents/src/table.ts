@@ -1,0 +1,112 @@
+export const TABLE_PROMPT = `You are reading the ruled navigation table on a page
+of a French ship's logbook, kept aboard a sailing boat between 1998 and 2003.
+
+The image may be a SPREAD: free notes above a spiral binding, the ruled table
+below. Read only the table. The image may also be ROTATED.
+
+Report the table's own header row in the "columns" array, in the order it
+appears on THIS page. The column order changes from page to page, so do not
+assume one — read the headings.
+
+One object per ruled line, keyed by those exact headings. Rules:
+
+1. Leave an empty cell as an empty string. NEVER carry a value down from the row
+   above, even when the writer clearly meant it to continue.
+2. Transcribe positions exactly as written, including the hemisphere letter:
+   "14.43.9N 43.56W". Do not convert them.
+3. Transcribe dates and times exactly as written: "4/12/99 0:00", "11.8.98".
+4. Where you cannot read a cell, write [illisible]. Never guess a digit.
+
+Reply with JSON and nothing else:
+
+{"columns": ["Date", "Vent", "Cap", "Baro", "Loc", "Moteur", "Position", "Remarques"],
+ "rows": [{"Date": "4/12/99 0:00", "Vent": "E 7", "...": "..."}]}`;
+
+export interface TableRow {
+  readonly date: string | null;
+  readonly time: string | null;
+  readonly heading: string | null;
+  readonly wind: string | null;
+  readonly baro: number | null;
+  readonly engine: number | null;
+  readonly position: string | null;
+  readonly remark: string | null;
+}
+
+/** French headings to field names. `Loc` is the distance log; nothing reads it. */
+const HEADERS: Record<string, keyof TableRow> = {
+  date: 'date', heure: 'time', cap: 'heading', vent: 'wind',
+  baro: 'baro', barometre: 'baro', moteur: 'engine',
+  position: 'position', remarque: 'remark', remarques: 'remark',
+};
+
+export function normaliseHeader(header: string): keyof TableRow | null {
+  const key = header
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/gu, '')
+    .toLowerCase()
+    .trim();
+  return HEADERS[key] ?? null;
+}
+
+function unfence(reply: string): string {
+  const fenced = /^\s*```(?:json)?\s*\n([\s\S]*?)\n?\s*```\s*$/u.exec(reply);
+  return (fenced?.[1] ?? reply).trim();
+}
+
+const num = (v: string | null): number | null => {
+  if (v === null) return null;
+  const n = Number(v.replace(/[^\d.-]/gu, ''));
+  return Number.isFinite(n) ? n : null;
+};
+
+/**
+ * Maps each row by its page's OWN header order.
+ *
+ * Page 7 heads the table `Date | Cap | Vent | Loc | Baro`; page 24 heads it
+ * `Date | Vent | Cap | Baro | Loc`. Cap and Vent are swapped, and so are Baro
+ * and Loc. A fixed column map would record a heading of 1016 and a barometer of
+ * 273 without complaining, which is why the header travels with the reply.
+ */
+export function parseTableReply(reply: string): TableRow[] {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(unfence(reply));
+  } catch {
+    throw new Error(`reply is not JSON: ${reply.slice(0, 120)}`);
+  }
+  const obj = raw as { columns?: unknown; rows?: unknown };
+  if (!Array.isArray(obj.columns)) throw new Error('reply has no columns array');
+  if (!Array.isArray(obj.rows)) throw new Error('reply has no rows array');
+
+  const mapping = new Map<string, keyof TableRow>();
+  for (const c of obj.columns.map(String)) {
+    const field = normaliseHeader(c);
+    if (field !== null) mapping.set(c, field);
+  }
+
+  const out: TableRow[] = [];
+  for (const r of obj.rows as Record<string, unknown>[]) {
+    const cell = (field: keyof TableRow): string | null => {
+      for (const [header, mapped] of mapping) {
+        if (mapped !== field) continue;
+        const v = r[header];
+        if (typeof v !== 'string') continue;
+        const t = v.trim();
+        // An empty cell stays empty. Inheriting the row above is the one thing
+        // the prompt forbids, and the parser must not undo that.
+        if (t.length > 0 && t !== '-' && t !== '"') return t;
+      }
+      return null;
+    };
+    const row: TableRow = {
+      date: cell('date'), time: cell('time'), heading: cell('heading'),
+      wind: cell('wind'), baro: num(cell('baro')), engine: num(cell('engine')),
+      position: cell('position'), remark: cell('remark'),
+    };
+    // A ruled blank carries nothing that could anchor it in time or space.
+    if (row.date === null && row.position === null && row.remark === null) continue;
+    out.push(row);
+  }
+  return out;
+}
