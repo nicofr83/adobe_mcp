@@ -42,6 +42,52 @@ describe('readAnnotations', () => {
     fs.writeFileSync(path.join(dir, 'a.jsonl'), JSON.stringify({ ...correction, kind: 'corection' }));
     expect(() => readAnnotations(dir)).toThrow(/corection/u);
   });
+
+  it('rejects an unknown target type, so a typo cannot target nothing', () => {
+    fs.writeFileSync(
+      path.join(dir, 'a.jsonl'),
+      JSON.stringify({ ...correction, target: { ...correction.target, type: 'pasage' } }),
+    );
+    expect(() => readAnnotations(dir)).toThrow(/pasage/u);
+  });
+
+  it('rejects an empty id', () => {
+    fs.writeFileSync(path.join(dir, 'a.jsonl'), JSON.stringify({ ...correction, id: '' }));
+    expect(() => readAnnotations(dir)).toThrow(/a\.jsonl:1.*id/iu);
+  });
+
+  it('rejects a missing target', () => {
+    const { target, ...rest } = correction;
+    fs.writeFileSync(path.join(dir, 'a.jsonl'), JSON.stringify(rest));
+    expect(() => readAnnotations(dir)).toThrow(/a\.jsonl:1.*target/iu);
+  });
+
+  it('accepts target.id 0, a valid row id that a truthiness check would drop', () => {
+    fs.writeFileSync(
+      path.join(dir, 'a.jsonl'),
+      JSON.stringify({ ...correction, target: { ...correction.target, id: 0 } }),
+    );
+    expect(readAnnotations(dir)).toHaveLength(1);
+  });
+
+  it('accepts value: null and value: false, legitimate corrected values', () => {
+    fs.writeFileSync(
+      path.join(dir, 'a.jsonl'),
+      `${JSON.stringify({ ...correction, id: 'ann_null', value: null })}\n` +
+        `${JSON.stringify({ ...correction, id: 'ann_false', value: false })}\n`,
+    );
+    expect(readAnnotations(dir)).toHaveLength(2);
+  });
+
+  it('rejects a non-string field when present', () => {
+    fs.writeFileSync(path.join(dir, 'a.jsonl'), JSON.stringify({ ...correction, field: 123 }));
+    expect(() => readAnnotations(dir)).toThrow(/a\.jsonl:1.*field/iu);
+  });
+
+  it('rejects a non-string note when present', () => {
+    fs.writeFileSync(path.join(dir, 'a.jsonl'), JSON.stringify({ ...correction, note: 123 }));
+    expect(() => readAnnotations(dir)).toThrow(/a\.jsonl:1.*note/iu);
+  });
 });
 
 describe('appendAnnotation', () => {

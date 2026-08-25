@@ -13,7 +13,10 @@ export type AnnotationKind = 'correction' | 'addition' | 'arbitration' | 'dating
 
 const KINDS: readonly AnnotationKind[] = ['correction', 'addition', 'arbitration', 'dating'];
 
-export type TargetType = 'passage' | 'log_entry' | 'photo' | 'page';
+const TARGET_TYPES = ['passage', 'log_entry', 'photo', 'page'] as const;
+
+/** Derived from TARGET_TYPES, not hand-written beside it, so the two cannot drift apart. */
+export type TargetType = (typeof TARGET_TYPES)[number];
 
 export interface Annotation {
   readonly id: string;
@@ -50,8 +53,38 @@ export function readAnnotations(dir: string): Annotation[] {
       } catch {
         throw new Error(`${file}:${i + 1} is not valid JSON: ${line.slice(0, 80)}`);
       }
+      const where = `${file}:${i + 1}`;
+
+      // `kind` was the only field checked before this fix. `id`, `at` and `target`
+      // are just as capable of silently addressing nothing — a typo'd target type
+      // parses fine and points at no record, same failure mode `kind` guards
+      // against. `value` is deliberately excluded: it is unknown by design, and
+      // null/false/0 are legitimate corrected values, not absence.
+      if (typeof parsed.id !== 'string' || parsed.id.length === 0) {
+        throw new Error(`${where} has an invalid id (must be a non-empty string)`);
+      }
+      if (typeof parsed.at !== 'string' || parsed.at.length === 0) {
+        throw new Error(`${where} has an invalid "at" (must be a non-empty string)`);
+      }
       if (!KINDS.includes(parsed.kind)) {
-        throw new Error(`${file}:${i + 1} has unknown kind ${JSON.stringify(parsed.kind)}`);
+        throw new Error(`${where} has unknown kind ${JSON.stringify(parsed.kind)}`);
+      }
+      const target: unknown = parsed.target;
+      if (typeof target !== 'object' || target === null) {
+        throw new Error(`${where} has an invalid target (must be an object)`);
+      }
+      const { type, id: targetId } = target as { type: unknown; id: unknown };
+      if (!TARGET_TYPES.includes(type as TargetType)) {
+        throw new Error(`${where} target has unknown type ${JSON.stringify(type)}`);
+      }
+      if (typeof targetId !== 'string' && typeof targetId !== 'number') {
+        throw new Error(`${where} target has an invalid id (must be a string or number)`);
+      }
+      if (parsed.field !== undefined && typeof parsed.field !== 'string') {
+        throw new Error(`${where} has an invalid field (must be a string when present)`);
+      }
+      if (parsed.note !== undefined && typeof parsed.note !== 'string') {
+        throw new Error(`${where} has an invalid note (must be a string when present)`);
       }
       out.push(parsed);
     });
