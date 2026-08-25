@@ -238,6 +238,12 @@ Four kinds, deliberately distinct because they mean different things:
 | `arbitration` | two sources disagree | records which one wins, and why |
 | `dating` | a date or place asserted by hand | outranks every computed proposal |
 
+`target.type` is `passage`, `log_entry`, `photo` **or `page`**. A page target is
+what "I am looking at this scan and I know what it says" produces — a reading of
+an illegible span, or a memory the page merely prompted and that is written
+nowhere on it. Both are facts about the page, attached to nothing narrower,
+and neither has anywhere to live if a page cannot be pointed at.
+
 **All four outrank machine output.** They are never overwritten by a re-run;
 a re-transcription that contradicts a `correction` is flagged, not applied.
 
@@ -254,16 +260,36 @@ CREATE TABLE documents(
   sha256    TEXT NOT NULL          -- of the source file, so a re-scan is detectable
 );
 
+-- A page is an ENTITY, not an attribute of a passage.
+--
+-- A project will associate pages ("/BandeDessinee/ArriveeAMadere holds these
+-- four logbook pages"), the app will display them, and a person will type in
+-- what the transcription could not read. All three need something stable to
+-- point at. As a column on `passages` a page could not be referenced, could not
+-- carry an annotation of its own, and would duplicate its image path once per
+-- passage.
+--
+-- One scanned image is often a SPREAD of two leaves; `imagePath` plus `region`
+-- lets two pages share one image without cropping files on disk.
+CREATE TABLE pages(
+  id         TEXT PRIMARY KEY,     -- 'logbook/p007'
+  documentId TEXT NOT NULL REFERENCES documents(id),
+  ordinal    INTEGER NOT NULL,     -- order within the document
+  label      TEXT,                 -- the number written on the page, if any
+  imagePath  TEXT NOT NULL,        -- addressable file, stable path, not a PDF blob
+  region     TEXT,                 -- 'x,y,w,h' when this page is half a spread
+  rotation   INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE passages(
   id         TEXT PRIMARY KEY,
   documentId TEXT NOT NULL REFERENCES documents(id),
-  page       INTEGER,
+  pageId     TEXT REFERENCES pages(id),
   ordinal    INTEGER NOT NULL,     -- order within the document
   text       TEXT NOT NULL,
   dateFrom   TEXT,                 -- ISO, when the passage states or implies one
   dateTo     TEXT,
-  confidence TEXT NOT NULL,        -- 'transcribed' | 'reviewed' | 'uncertain'
-  imagePath  TEXT                  -- the page image, always reachable as ground truth
+  confidence TEXT NOT NULL         -- 'transcribed' | 'reviewed' | 'uncertain'
 );
 
 CREATE VIRTUAL TABLE passages_fts USING fts5(
@@ -271,9 +297,9 @@ CREATE VIRTUAL TABLE passages_fts USING fts5(
 );
 ```
 
-A passage keeps `imagePath` so the scan is one click away. **A transcription is
-a claim about an image, never a replacement for it** — on handwriting that
-distinction is the difference between an archive and a guess.
+A passage reaches its scan through its page. **A transcription is a claim about
+an image, never a replacement for it** — on handwriting that distinction is the
+difference between an archive and a guess.
 
 ### 3. `work/logbook.db` — the ruled table, as records
 
@@ -284,17 +310,25 @@ between two entries.
 ```sql
 CREATE TABLE log_entries(
   id        TEXT PRIMARY KEY,      -- 'log_1999-08-04_1700'
-  page      INTEGER NOT NULL,
+  pageId    TEXT NOT NULL REFERENCES pages(id),
   date      TEXT NOT NULL,         -- ISO
   time      TEXT,                  -- 'HH:MM'
   latitude  REAL, longitude REAL,  -- decimal, converted from the DMS on the page
   rawPosition TEXT,                -- '38.40.9N 9.27.6W' exactly as written
+  placeName TEXT,                  -- what the Position column holds before Aug 1999
   heading   TEXT, wind TEXT, baro REAL, engineHours REAL,
   remark    TEXT,
-  confidence TEXT NOT NULL,        -- 'transcribed' | 'reviewed' | 'uncertain'
-  imagePath TEXT NOT NULL
+  fixConfidence    TEXT NOT NULL,  -- for date, time, position
+  remarkConfidence TEXT NOT NULL   -- for the prose remark
 );
 ```
+
+**Two confidence columns, because the row has two halves.** The ruled columns are
+short, isolated, printed between rules: a date, a time, a coordinate. The remark
+is dense cursive running to the edge of the page. They will not be read equally
+well, and one figure covering both would either understate the dates or overstate
+the prose. Splitting them lets the dating algorithm trust a `fixConfidence` it
+can defend while the remark beside it is still marked uncertain.
 
 `rawPosition` is kept verbatim beside the parsed pair. A DMS reading is exactly
 where a vision model will slip, and keeping the original string means a bad
@@ -320,6 +354,33 @@ pass classifies each page first and may run both prompts on one image.
 **Every transcription is a claim.** It carries `confidence: 'transcribed'` until
 a human marks it `reviewed`. Nothing downstream may present a `transcribed`
 value as fact without saying so.
+
+### A partial transcription is a success, not a failure
+
+*Ma vie* is clean and will transcribe well. The logbook's prose will not. But its
+ruled columns — the date, the time, the coordinate — are short, isolated and
+printed between rules, and those are what the dating depends on.
+
+So stage 1 is **not** trying to read every word. A logbook page whose fixes came
+out clean and whose remark came out half-legible is a working result: the fix
+does its job, and the remark is filled in later by a person reading the page on
+screen. The design must not treat that as an error state.
+
+This only works if the gaps are **visible and located**. An illegible span is
+marked in place and never silently dropped, never smoothed over by a plausible
+guess:
+
+```
+Départ de Cascais après un mouillage [illisible:2mots] Plan Meso et CD Rock
+```
+
+A guess that reads well is worse than a marked hole, because nothing downstream
+can tell it from a real reading — and on a document nobody can re-derive, a
+confident invention is permanent.
+
+**A marked gap is a work item.** It is what the stage-3 app will list beside the
+page image for a person to fill from the page or from memory, and it is why
+`pages` is an entity: the app needs to show *this* page next to *these* gaps.
 
 ## Dating photographs
 
@@ -400,13 +461,27 @@ Named so the model above does not quietly assume them:
   smart selection, and the web app. Local, reachable remotely over a private
   tunnel. Voice input is system dictation into a text field — no audio pipeline.
 
-  **Requested for stage 3, recorded here so stage 1 does not make it hard:**
-  while editing a project, the app must be able to **show the logbook or *Ma vie*
-  page a passage came from**, beside the text. That is why `passages.imagePath`
-  and `log_entries.imagePath` exist in the stage-1 schema rather than being
-  added later — a transcription must always be one click from its source. Stage 1
-  therefore keeps the page images as addressable files with stable paths, not as
-  blobs inside a PDF the app would have to re-render.
+  **Requested for stage 3, recorded here so stage 1 does not make it hard.**
+  A project such as `/BandeDessinee/ArriveeAMadere` will associate a handful of
+  logbook or *Ma vie* pages. While editing it, the app must be able to:
+
+  1. **display those pages** as images, beside the transcribed text;
+  2. let a person **type in what the transcription could not read**, working from
+     the page on screen;
+  3. let them **add what the page prompted but never contained** — a memory.
+
+  Stage 1 owes stage 3 exactly three things for this, and they are already in the
+  schema above rather than retrofitted later:
+
+  - `pages` is an **entity with a stable id**, so a project can reference one and
+    an annotation can attach to one;
+  - `pages.imagePath` is an **addressable file**, not a blob inside a PDF the app
+    would have to re-render, with `region` and `rotation` carrying the spread and
+    orientation the scans actually have;
+  - illegible spans are **marked in place**, so the app has a list of gaps to
+    offer rather than asking someone to re-read a whole page to find them.
+
+  Nothing else about the app is decided here.
 - **Stage 4** — generation. Image-to-image from the real photographs, because
   text-to-image will not reproduce these faces.
 - **DocTechnique** — appliance manuals. Reuses ingestion and nothing else: no
