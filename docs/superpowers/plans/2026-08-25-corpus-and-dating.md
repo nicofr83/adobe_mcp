@@ -2846,6 +2846,12 @@ export async function transcribeOne(
 function storeProse(db: Database.Database, page: PendingPage, reply: string): PageOutcome {
   const result = parseProseReply(reply);
   const run = db.transaction(() => {
+    // Clear this page's passages first. Ids are `<pageId>/<n>`, so an upsert
+    // alone would leave orphans behind whenever a re-transcription returns fewer
+    // paragraphs than the run before it — the same defect the HTML ingest hit,
+    // where a shrinking document left five stale rows including the very
+    // boilerplate the fix was meant to remove.
+    db.prepare('DELETE FROM passages WHERE pageId = ?').run(page.id);
     result.paragraphs.forEach((text, i) => {
       putPassage(db, {
         id: `${page.id}/${String(i + 1).padStart(3, '0')}`,
@@ -2871,6 +2877,10 @@ function storeTable(db: Database.Database, page: PendingPage, reply: string): Pa
   const entries = toLogEntries(rows, page.id);
 
   const run = db.transaction(() => {
+    // Same reason as the prose path: ids are `<pageId>/<seq>`, so a re-run that
+    // reads fewer rows would leave the tail behind — and refreshPageSpan would
+    // then compute this page's span from fixes that are no longer on it.
+    db.prepare('DELETE FROM log_entries WHERE pageId = ?').run(page.id);
     for (const e of entries) putLogEntry(db, e);
     refreshPageSpan(db, page.id);
   });
@@ -2911,18 +2921,26 @@ async function runTranscribe(mode: Mode): Promise<void> {
   const imagesRoot = paths.pageImages(config);
   const force = process.argv.includes('--force');
   const only = process.argv.indexOf('--page');
+  // The two page types are not equally hard. Ghislaine's diary is a regular hand
+  // on squared paper; the logbook's ruled table is where a misread digit becomes
+  // a wrong position. `--model` lets a run spend accuracy where it is needed
+  // rather than uniformly.
+  const modelFlag = process.argv.indexOf('--model');
+  const model = modelFlag === -1 ? undefined : process.argv[modelFlag + 1];
   try {
     let pages = pendingPages(db, mode, force);
     if (only !== -1) {
       const wanted = process.argv[only + 1];
       pages = pages.filter((p) => p.id.endsWith(`p${String(wanted).padStart(3, '0')}`));
     }
-    process.stdout.write(`${pages.length} pages to ${mode}\n`);
+    process.stdout.write(`${pages.length} pages to ${mode}${model === undefined ? '' : ` with ${model}`}\n`);
 
     let stored = 0, failed = 0;
     const allFlags: string[] = [];
     for (const page of pages) {
-      const out = await transcribeOne(db, page, { mode, imagesRoot });
+      const out = await transcribeOne(db, page, {
+        mode, imagesRoot, ...(model === undefined ? {} : { model }),
+      });
       stored += out.stored;
       if (out.error !== undefined) {
         failed += 1;
@@ -2967,7 +2985,9 @@ else {
 Start with a single page to check the prompt before spending the whole corpus:
 
 ```bash
-export ANTHROPIC_API_KEY=...      # required from here on
+# The key lives in ~/.zshrc, which zsh reads only for INTERACTIVE shells, so a
+# scripted run must source it explicitly.
+source ~/.zshrc >/dev/null 2>&1
 cd packages/documents
 npm run parse-log -- --page 24
 ```
@@ -2979,8 +2999,10 @@ If the columns came back wrong, fix `TABLE_PROMPT` before going further.
 Then the rest:
 
 ```bash
-npm run parse-log
-npm run transcribe
+# Accuracy where it is needed: the ruled table carries the positions the whole
+# dating pass rests on, the prose does not.
+npm run parse-log -- --model claude-opus-5
+npm run transcribe -- --model claude-sonnet-5
 ```
 
 - [ ] **Step 7: Commit**
