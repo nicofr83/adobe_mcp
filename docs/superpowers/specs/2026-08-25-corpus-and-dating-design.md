@@ -27,9 +27,12 @@ Measured on the live index, 2026-08-25:
 film, digitised between 2013 and 2017; their EXIF holds the scan date. The year
 comes from the album's folder name, nothing more.
 
-The ship's logbook covers July 1999 to 2002/2003 — exactly this span — and its
-tabular pages carry a date, a time and a GPS position on almost every line. It
-is not another source to search. **It is the missing metadata.**
+The ship's logbook opens **8 July 1998** — its title page says so — and runs to
+2002/2003. It covers this whole span and then some. Its ruled pages carry a date
+and a time on every line, and a GPS position from the departure of August 1999
+onwards; before that the Position column holds place names (`N Alcantara`,
+`Arrivée Cascais`). It is not another source to search. **It is the missing
+metadata.**
 
 That is the deliverable of stage 1: a transcribed corpus, a structured log, and
 a defensible date and position proposed for photographs that have neither.
@@ -52,8 +55,8 @@ Five, in three shapes. All measured, not assumed.
 
 | Source | Shape | Volume | State |
 |---|---|---|---|
-| Ship's logbook | handwritten, prose **+ a ruled table** | < 100 pages | to be scanned to PDF |
-| *Ma vie*, Ghislaine | handwritten, linear prose, dated headings | part of the same < 100 | to be scanned to PDF |
+| Ship's logbook | handwritten, prose **+ a ruled table**, pasted photos and ephemera | 24 pages sampled | scanned, `docs/journal de bord/` |
+| *Ma vie*, Ghislaine | handwritten, linear prose, dated headings | 15 pages sampled | scanned, `docs/ma vie/` |
 | Word narratives | typed, `.doc` (Word 9.0, 2000-2001) | 5 files, ~10 400 words | on disk |
 | cuvillier.net | FrontPage HTML | 93 `.htm`, 314 MB | on disk, `docs/web_site/` |
 | Photo index | SQLite | 42 913 photos | built, `work/mcp-index.db` |
@@ -72,12 +75,59 @@ Date | Cap | Vent | Loc. | Baro | Moteur | Position       | Remarques
 ```
 
 `docs/pre-doc/ma_vie.jpeg` is the easy case: regular hand, squared paper, one
-direction, dated headings (`Vendredi 20 Août`), page numbers.
+direction, dated headings (`Vendredi 20 Août`), page numbers. It is Ghislaine's
+**parallel diary of the same voyage**, not a life story — its first page is
+`Mercredi 4 Août 99`, and it describes the same afternoon the logbook records as
+`4/8/99 14:00 — Départ de Lisboa vers Cascais`. Two witnesses to one day, one to
+the hour.
 
 Both are French cursive. **The OCR already in the project cannot read them** —
 macOS Vision is built for print. Transcription needs a vision model. At under
 100 pages the cost is negligible and full human review is affordable, which is
 what makes the handwriting tractable rather than a research project.
+
+### What the scans actually contain
+
+Measured on the two sampled PDFs, 2026-08-25.
+
+**The embedded text layer is worthless and must be discarded.** Both PDFs carry
+one — 32 235 characters for the logbook, 14 464 for *Ma vie* — produced by the
+scanner's own OCR on cursive. It reads `Hercredi Aott 39` for `Mercredi Août 99`
+and degrades from there. This is a trap, not a shortcut: every PDF library will
+extract it happily, and a pipeline that uses it as a starting point or a
+fallback will silently ingest noise. Take the page images, ignore the text.
+
+**Resolution is the one real weakness.** Every page holds an image of roughly
+800×1200 pixels, whatever the declared page box says — the box varies from
+156×241 to 612×1008 points while the pixels do not, so the nominal DPI (92 to
+403) is meaningless. The phone photographs taken earlier are **3213×5712**:
+four times the linear resolution, sixteen times the pixels.
+
+At 800×1200 the ruled table's dates and structure read cleanly, and the prose
+reads with effort. What is **untested** is the DMS coordinates — the sampled
+pages predate the voyage and carry place names in the Position column, not
+numbers. Since a misread digit is exactly what would poison a computed position,
+**re-scanning the coordinate-bearing pages at 2500-3500 px on the long edge is
+cheap insurance.** The device is clearly capable: the phone already did better.
+
+**The pages carry more than handwriting.** Pasted-in photographs, a child's
+drawing of the Portuguese flag, the boat's business card (`Funiculi Funiculà —
+Nicolas, Ghislaine, Gaëtan, Hugo CUVILLIER`), a hotel guest card reading
+`chegada 23.12.98 / partida 02.01.99`, tickets, harbour-guide clippings.
+
+Two consequences. Dated ephemera are **date anchors in their own right** — the
+hotel card fixes a week without any inference. And a pasted photograph is a
+**direct photo-to-page link that needs no dating at all**: the photograph is on
+the page. Where such a print is also among the library's scans, the join is
+proven rather than estimated, which is stronger than anything the bracketing
+algorithm below can produce.
+
+**Page geometry is irregular.** A single scanned image is often a *spread* —
+the bottom of one leaf above the spiral binding and the top of the next below
+it — and some are rotated 90°. Transcription must detect orientation and must
+not assume one image is one page. Getting this wrong is silent: a rotated page
+returns less text, not an error, which is precisely how the EXIF-orientation bug
+went unnoticed in the photo pass.
 
 ### The Word narratives and their HTML twins
 
@@ -349,6 +399,14 @@ Named so the model above does not quietly assume them:
 - **Stage 3** — hierarchical projects (`/Bande_Dessinee/1999-DepartDeLisbonne`),
   smart selection, and the web app. Local, reachable remotely over a private
   tunnel. Voice input is system dictation into a text field — no audio pipeline.
+
+  **Requested for stage 3, recorded here so stage 1 does not make it hard:**
+  while editing a project, the app must be able to **show the logbook or *Ma vie*
+  page a passage came from**, beside the text. That is why `passages.imagePath`
+  and `log_entries.imagePath` exist in the stage-1 schema rather than being
+  added later — a transcription must always be one click from its source. Stage 1
+  therefore keeps the page images as addressable files with stable paths, not as
+  blobs inside a PDF the app would have to re-render.
 - **Stage 4** — generation. Image-to-image from the real photographs, because
   text-to-image will not reproduce these faces.
 - **DocTechnique** — appliance manuals. Reuses ingestion and nothing else: no
@@ -360,9 +418,18 @@ is what will decide whether to unpark it.
 
 ## Open questions
 
-- Where do the scanned PDFs live? Beside the photos on the external volume is
-  the obvious answer, but they are irreplaceable and `work/` reads as disposable.
+- Where do the scanned PDFs live? `docs/` holds the samples and is gitignored,
+  which is right for now but says "documentation" about irreplaceable source
+  material. Beside the photos on the external volume is the obvious home — but
+  `work/` there reads as disposable, and these are not.
 - Which vision model, and does the ruled table need a different one from the
-  prose? Decidable only by trying both on a real scanned page.
-- Does *Ma vie* cover the same years as the logbook, or a wider life? It changes
-  whether it is a second witness to the voyage or a separate document.
+  prose? Decidable only by running both on a real page. The sampled pages are
+  enough to try it.
+- Will the coordinate-bearing pages be re-scanned at higher resolution? Not a
+  blocker for the prose, and possibly not for the numbers either — but untested,
+  and the numbers are what the dating depends on.
+- How many pages in total, now that the samples show 24 and 15 are only the
+  beginning? The "under 100 pages" figure the design rests on is unconfirmed.
+
+Answered since the first draft: *Ma vie* is Ghislaine's parallel diary of the
+same voyage, not a wider life story — a second witness, dated to the day.

@@ -156,3 +156,5 @@ vite.config.ts.timestamp-*
 docs/web_site/
 # Scans of the logbook and Ghislaine's book, before transcription.
 docs/pre-doc/
+docs/ma vie/
+docs/journal de bord/
