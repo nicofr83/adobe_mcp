@@ -1,0 +1,257 @@
+import type Database from 'better-sqlite3';
+import { parsePositionPair } from './position.ts';
+import type { TableRow } from './table.ts';
+
+export interface LogEntryRow {
+  readonly id: string;
+  readonly pageId: string;
+  readonly seq: number;
+  readonly date: string;
+  readonly time: string | null;
+  readonly latitude: number | null;
+  readonly longitude: number | null;
+  readonly rawPosition: string | null;
+  readonly placeName: string | null;
+  readonly heading: string | null;
+  readonly wind: string | null;
+  readonly baro: number | null;
+  readonly engineHours: number | null;
+  readonly remark: string | null;
+  readonly fixConfidence: 'transcribed' | 'reviewed' | 'uncertain';
+  readonly remarkConfidence: 'transcribed' | 'reviewed' | 'uncertain';
+}
+
+/**
+ * The Date column, as it is actually written — which is not one format.
+ *
+ * Observed by reading real pages, 2026-08-25:
+ *
+ *   p007  11.8.98 · 20-11-98 · 10-1-99          day, month, two-digit year
+ *   p030  3/2/00 · 21/2/2000 · 23.2.00          any of . / - as separator, 2 or 4 digit year
+ *   p024  4/12 0.00 · then 3.00 · 9.45 · 6:00   day/month with NO year, then TIME ONLY
+ *   p052  8h00 · 18h30                          time only; the date sits in another column
+ *
+ * Two things follow, and getting either wrong empties the table.
+ *
+ * **The year is often absent.** A cell reading `4/12` is the 4th of December of
+ * whatever year that page is in. The year comes from a fully-dated row elsewhere
+ * on the same page.
+ *
+ * **The date is written once per day.** Every row after it carries only a time
+ * and inherits the day above. This is the opposite of the transcription rule,
+ * and deliberately so: the MODEL must never fill a blank cell, because it cannot
+ * know what belongs there; the PARSER carries the last seen date forward,
+ * because on paper that is what the blank means. One is a guess, the other is
+ * the convention of the document.
+ */
+const FULL_DATE = /^\s*(\d{1,2})[./-](\d{1,2})[./-](\d{1,4})/u;
+const DAY_MONTH = /^\s*(\d{1,2})[./-](\d{1,2})(?![./-]?\d)/u;
+const TIME = /(?:^|\s)(\d{1,2})[h:.](\d{2})\s*$/u;
+
+/**
+ * Expands a written year into the voyage, which ran 1998 to 2002.
+ *
+ * `98` and `99` are 1900s; `00`, `01`, `02` are 2000s. Single digits appear too
+ * — page 52 writes `2-6-2` for 2 June 2002 — so a bare `2` is 2002, not 2002 BC
+ * and not 1902.
+ */
+export function expandYear(raw: string): number {
+  const n = Number(raw);
+  if (raw.length === 4) return n;
+  return n >= 90 ? 1900 + n : 2000 + n;
+}
+
+/** A time cell: `0.00`, `3.15`, `16:00`, `8h00`. */
+function parseTime(raw: string): string | null {
+  const m = TIME.exec(raw.trim());
+  if (m === null) return null;
+  const h = Number(m[1]);
+  if (h > 23) return null;
+  return `${String(h).padStart(2, '0')}:${m[2] as string}`;
+}
+
+export interface DateContext {
+  /** The last full date resolved on this page, ISO. Carried into bare-time rows. */
+  readonly lastDate: string | null;
+  /** The year to use when a cell gives only a day and a month. */
+  readonly year: number | null;
+}
+
+/**
+ * Reads one Date cell against what the page has already established.
+ *
+ * Returns null only when the cell yields neither a date nor a time AND no date
+ * has been established — that is a genuinely empty row, not an inherited one.
+ */
+export function parseLogDate(
+  raw: string,
+  context: DateContext = { lastDate: null, year: null },
+): { date: string; time: string | null } | null {
+  const text = raw.trim();
+  const time = parseTime(text);
+
+  const full = FULL_DATE.exec(text);
+  if (full !== null) {
+    const year = expandYear(full[3] as string);
+    const date = `${year}-${String(Number(full[2])).padStart(2, '0')}-${String(Number(full[1])).padStart(2, '0')}`;
+    return { date, time };
+  }
+
+  const dayMonth = DAY_MONTH.exec(text);
+  if (dayMonth !== null && context.year !== null) {
+    const month = Number(dayMonth[2]);
+    // A two-part cell is ambiguous: `3.00` and `9.45` parse as day.month just as
+    // readily as they do as hour.minute, and on page 24 they ARE times, not
+    // dates. A month outside 1-12 is the tell — reject it here and fall through
+    // to the time-only / inherited-date handling below, rather than storing
+    // `1999-00-03`.
+    if (month >= 1 && month <= 12) {
+      const date = `${context.year}-${String(month).padStart(2, '0')}-${String(Number(dayMonth[1])).padStart(2, '0')}`;
+      return { date, time };
+    }
+  }
+
+  // Nothing but a time, or a day/month with no year to place it in: inherit.
+  if (context.lastDate !== null) return { date: context.lastDate, time };
+  return null;
+}
+
+/**
+ * The year this page is in, from any fully-dated row on it.
+ *
+ * A page covers days, occasionally weeks — never two years in practice, and if
+ * it ever did, the fully-dated row nearest each bare `4/12` would be the honest
+ * source. Taking the first is enough and is what the pages show.
+ */
+export function pageYear(rows: readonly TableRow[]): number | null {
+  for (const row of rows) {
+    if (row.date === null) continue;
+    const full = FULL_DATE.exec(row.date.trim());
+    if (full !== null) return expandYear(full[3] as string);
+  }
+  return null;
+}
+
+const ILLEGIBLE = /\[illisible/u;
+
+function rate(...cells: (string | null)[]): 'transcribed' | 'uncertain' {
+  return cells.some((c) => c !== null && ILLEGIBLE.test(c)) ? 'uncertain' : 'transcribed';
+}
+
+/**
+ * One ruled line becomes one entry, or nothing.
+ *
+ * Confidence is rated twice. The ruled columns are short and isolated between
+ * rules; the remark is dense cursive running to the edge of the page. They will
+ * not be read equally well, and a single figure would either understate the
+ * dates the dating depends on or overstate the prose beside them.
+ */
+export function toLogEntry(
+  row: TableRow,
+  pageId: string,
+  seq: number,
+  context: DateContext = { lastDate: null, year: null },
+): LogEntryRow | null {
+  // A ruled blank carries nothing that could anchor it in time or space — the
+  // same test table.ts's parseTableReply uses to drop such rows. It has to be
+  // repeated here rather than trusted upstream: without it, a row with nothing
+  // in it still inherits `context.lastDate` below and manufactures an entry
+  // that was never on the page.
+  if (row.date === null && row.position === null && row.remark === null) return null;
+
+  // The time may live in the Date cell (`4/12 0.00`) or in its own column
+  // (`8h00`, page 52). Try the Date cell first, fall back to the time column.
+  const parsed = parseLogDate(row.date ?? row.time ?? '', context);
+  if (parsed === null) return null;
+
+  const position = row.position === null ? null : parsePositionPair(row.position);
+  const isCoordinate = position !== null;
+  return {
+    id: `${pageId}/${String(seq).padStart(3, '0')}`,
+    pageId,
+    seq,
+    date: parsed.date,
+    time: parsed.time ?? (row.time === null ? null : parseTime(row.time)),
+    latitude: position?.lat ?? null,
+    longitude: position?.lon ?? null,
+    rawPosition: isCoordinate ? row.position : null,
+    placeName: isCoordinate ? null : row.position,
+    heading: row.heading,
+    wind: row.wind,
+    baro: row.baro,
+    engineHours: row.engine,
+    remark: row.remark,
+    fixConfidence: rate(row.date, row.position),
+    remarkConfidence: rate(row.remark),
+  };
+}
+
+/**
+ * One page's rows, in order, carrying the date forward.
+ *
+ * This is the entry point Task 11 uses. A single-row `toLogEntry` cannot do the
+ * job: on a real page the date is written once and every row below it holds only
+ * a time, so a row-at-a-time parser drops most of the logbook. Page 24 has 26
+ * fixes and 2 fully-dated cells.
+ */
+export function toLogEntries(rows: readonly TableRow[], pageId: string): LogEntryRow[] {
+  const year = pageYear(rows);
+  const out: LogEntryRow[] = [];
+  let lastDate: string | null = null;
+  rows.forEach((row, i) => {
+    const entry = toLogEntry(row, pageId, i + 1, { lastDate, year });
+    if (entry === null) return;
+    lastDate = entry.date;
+    out.push(entry);
+  });
+  return out;
+}
+
+export function putLogEntry(db: Database.Database, row: LogEntryRow): void {
+  db.prepare(
+    `INSERT INTO log_entries(
+       id, pageId, seq, date, time, latitude, longitude, rawPosition, placeName,
+       heading, wind, baro, engineHours, remark, fixConfidence, remarkConfidence)
+     VALUES (@id, @pageId, @seq, @date, @time, @latitude, @longitude, @rawPosition,
+             @placeName, @heading, @wind, @baro, @engineHours, @remark,
+             @fixConfidence, @remarkConfidence)
+     ON CONFLICT(id) DO UPDATE SET
+       seq = excluded.seq, date = excluded.date, time = excluded.time,
+       latitude = excluded.latitude, longitude = excluded.longitude,
+       rawPosition = excluded.rawPosition, placeName = excluded.placeName,
+       heading = excluded.heading, wind = excluded.wind, baro = excluded.baro,
+       engineHours = excluded.engineHours, remark = excluded.remark,
+       fixConfidence = excluded.fixConfidence, remarkConfidence = excluded.remarkConfidence`,
+  ).run(row);
+}
+
+/**
+ * Denormalises a page's time and position span from its entries.
+ *
+ * "Which pages cover the arrival at Madeira" is the question a person asks when
+ * building a project, and it should be one indexed range scan rather than an
+ * aggregate over log_entries every time.
+ */
+export function refreshPageSpan(db: Database.Database, pageId: string): void {
+  const rows = db.prepare(
+    `SELECT date, time, latitude, longitude FROM log_entries
+      WHERE pageId = ? ORDER BY date, coalesce(time, '00:00'), seq`,
+  ).all(pageId) as { date: string; time: string | null; latitude: number | null; longitude: number | null }[];
+  if (rows.length === 0) return;
+
+  const stamp = (r: { date: string; time: string | null }): string =>
+    r.time === null ? r.date : `${r.date}T${r.time}`;
+  const located = rows.filter((r) => r.latitude !== null && r.longitude !== null);
+  const first = rows[0] as (typeof rows)[number];
+  const last = rows[rows.length - 1] as (typeof rows)[number];
+
+  db.prepare(
+    `UPDATE pages SET startAt = ?, endAt = ?, startLat = ?, startLon = ?, endLat = ?, endLon = ?
+      WHERE id = ?`,
+  ).run(
+    stamp(first), stamp(last),
+    located[0]?.latitude ?? null, located[0]?.longitude ?? null,
+    located[located.length - 1]?.latitude ?? null, located[located.length - 1]?.longitude ?? null,
+    pageId,
+  );
+}

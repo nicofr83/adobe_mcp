@@ -52,4 +52,38 @@ CREATE INDEX IF NOT EXISTS passages_page ON passages(pageId, ordinal);
 CREATE VIRTUAL TABLE IF NOT EXISTS passages_fts USING fts5(
   text, title, content='', tokenize='unicode61 remove_diacritics 2'
 );
+
+CREATE TABLE IF NOT EXISTS log_entries(
+  id          TEXT PRIMARY KEY,
+  pageId      TEXT NOT NULL REFERENCES pages(id),
+  seq         INTEGER NOT NULL,
+  date        TEXT NOT NULL,
+  time        TEXT,
+  latitude    REAL, longitude REAL,
+  rawPosition TEXT,
+  placeName   TEXT,
+  heading     TEXT, wind TEXT, baro REAL, engineHours REAL,
+  remark      TEXT,
+  fixConfidence    TEXT NOT NULL,
+  remarkConfidence TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS log_entries_page ON log_entries(pageId, seq);
+CREATE INDEX IF NOT EXISTS log_entries_time ON log_entries(date, time);
+
+-- One row per (page, mode) that was ATTEMPTED, whatever it yielded.
+--
+-- Resume cannot key on output alone. Some pages carry nothing for a given mode:
+-- a spread of pasted tickets and photographs with no ruled table, or a table
+-- page with no free prose. Those produce zero rows, and a resume that looks only
+-- for zero rows would re-transcribe them on every future run, paying the API
+-- each time and never converging.
+CREATE TABLE IF NOT EXISTS page_passes(
+  pageId    TEXT NOT NULL REFERENCES pages(id),
+  mode      TEXT NOT NULL,          -- 'prose' | 'table'
+  rows      INTEGER NOT NULL,       -- how many were stored; 0 is a valid answer
+  illegible INTEGER NOT NULL,
+  at        TEXT NOT NULL,
+  PRIMARY KEY (pageId, mode)
+);
 `;
