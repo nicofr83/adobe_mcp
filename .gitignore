@@ -145,3 +145,8 @@ vite.config.ts.timestamp-*
 # Editor / tooling artifacts
 .codemap/
 .DS_Store
+
+# claude-mem writes a CLAUDE.md into every touched directory; the root one is real.
+*/CLAUDE.md
+*/**/CLAUDE.md
+!/CLAUDE.md

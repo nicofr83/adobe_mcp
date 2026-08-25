@@ -167,16 +167,31 @@ no numbers.
   - `phase_1/extractor`, 99 tests. `npm run plan` writes manifests,
     `npm run sample [limit] [folder]` validates one folder, `npm run apply`
     executes (resumable, `--retry-failed`).
-- Phase 2 (MCP) — **implemented** in `mcp/` (23 tests). `npm run build-index` builds
-  the derived SQLite index (87 MB, 42 913 photos); the server runs over stdio and is
+- Phase 2 (MCP) — **implemented** in `mcp/` (64 tests). `npm run build-index` builds
+  the derived SQLite index (91 MB, 42 913 photos); the server runs over stdio and is
   registered in `.mcp.json`. Specified in `mcp_spec.md`. It reads the cloud
   catalog, the face index and the Classic catalog together, joined on file path
   through `manifests/export.jsonl`.
-- Phase 3 (content index) — **specified, not started.** `content_index_spec.md`,
-  plan in `docs/superpowers/plans/2026-08-24-content-index.md`. OCR, multilingual
-  embeddings, dHash and dominant colour into `work/mcp-content.db`, a store no
-  build deletes, keyed by `sha256`. Prerequisite done: the 766 raw originals are
-  pre-decoded (see above).
+- Phase 3 (content index) — **stage A done, 2026-08-25.** `content_index_spec.md`,
+  plan in `docs/superpowers/plans/2026-08-24-content-index.md`. OCR, dHash and
+  dominant colour live in `work/mcp-content.db` — a store **no build deletes**,
+  keyed by `sha256`. `npm run build-content` runs the pass (resumable, `--force`
+  recomputes); `build-index` reads the store through a separate read-only handle
+  and folds OCR text into `photos_fts`.
+
+  Measured on the full pass: **41 913 of 41 953 distinct `sha256`**; the 40 absent
+  are the `.m4v` videos, skipped by design. **7 785 photos carry text (18.6 %)**,
+  3 891 carry 25 characters or more (9.3 %) — both above the 120-photo sample's
+  forecast of 15 % and 6 %. Language: fr 2 047, en 988, a long tail, and 3 119 left
+  `NULL` by a 0.50 confidence floor, because `NLLanguageRecognizer` never says "I
+  don't know" — it guesses at 18 % rather than abstain.
+
+  Also in stage A: `find_duplicates` over dHash (975 distance-0 pairs, largest
+  identical group 4 photos), and `get_image` now renders the 766 raw photos it used
+  to refuse.
+
+  **Stage B — embeddings — deliberately not started.** Its value is only knowable
+  after living with stage A.
 
   The corpus is **immutable** — exported photos are never edited or removed, the
   only change is new photos appearing under `originals/_root/*`. That is what

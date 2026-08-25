@@ -412,16 +412,33 @@
 
     <section id="mcp">
       <h2>Le serveur MCP</h2>
-      <p class="section-note">Depuis <code>mcp/</code>. Deux commandes seulement — elles ne s'enchaînent pas, la seconde est lancée par le client.</p>
+      <p class="section-note">Depuis <code>mcp/</code>. Trois commandes. <code>build-content</code> se lance une fois et coûte une heure ; <code>build-index</code> se relance à volonté ; <code>start</code> est lancé par le client, pas à la main.</p>
+
+      <article class="cmd">
+        <div class="cmd-head">
+          <code class="cmd-name">npm run build-content</code>
+          <span class="chip chip-safe">reprend où il s'arrête</span>
+          <span class="chip chip-safe">jamais effacé par un build</span>
+        </div>
+        <p>Lit chaque photo une fois et en extrait ce qu'aucune métadonnée ne contient : le <strong>texte visible dans l'image</strong> (OCR macOS Vision), une empreinte visuelle pour repérer les quasi-doublons, et la couleur dominante. Environ <strong>une heure</strong> pour la bibliothèque entière.</p>
+        <dl class="facts">
+          <dt>Produit</dt><dd><code>work/mcp-content.db</code> — <span class="num">41 913</span> photos, 18 Mo. Ce fichier est <strong>persistant</strong> : <code>build-index</code> ne le supprime jamais.</dd>
+          <dt>Clé</dt><dd>le <code>sha256</code> du fichier, pas son chemin. Un renommage ou un déplacement ne coûte rien, et deux fichiers identiques ne sont calculés qu'une fois.</dd>
+          <dt>Reprise</dt><dd>tuable et relançable à tout moment : il repart des <code>sha256</code> absents de la base. Les nouvelles photos ajoutées dans <code>_root/</code> sont rattrapées par un simple relancement.</dd>
+          <dt>Variante</dt><dd><code>npm run build-content -- --force</code> recalcule tout. Le <code>--</code> est obligatoire.</dd>
+          <dt>Ensuite</dt><dd>relancer <code>npm run build-index</code> pour que le texte trouvé devienne cherchable.</dd>
+        </dl>
+        <p class="section-note">Les 40 vidéos <code>.m4v</code> sont ignorées : une image extraite représente mal un clip. Elles restent trouvables par date, album, lieu et personne.</p>
+      </article>
 
       <article class="cmd">
         <div class="cmd-head">
           <code class="cmd-name">npm run build-index</code>
           <span class="chip chip-wipe">supprime et recrée l'index</span>
         </div>
-        <p>Construit la base SQLite dérivée que le serveur interroge : il joint le catalogue cloud, l'index de visages et le catalogue Classic sur le chemin de fichier, via <code>manifests/export.jsonl</code>. L'index précédent est effacé, pas mis à jour.</p>
+        <p>Construit la base SQLite dérivée que le serveur interroge : il joint le catalogue cloud, l'index de visages et le catalogue Classic sur le chemin de fichier, via <code>manifests/export.jsonl</code>. Il lit aussi <code>mcp-content.db</code>, en lecture seule, pour verser le texte OCR dans la recherche plein texte. L'index précédent est effacé, pas mis à jour — c'est pourquoi le contenu vit dans un fichier séparé.</p>
         <dl class="facts">
-          <dt>Produit</dt><dd><code>work/mcp-index.db</code> — ~87 Mo pour <span class="num">42 913</span> photos</dd>
+          <dt>Produit</dt><dd><code>work/mcp-index.db</code> — ~91 Mo pour <span class="num">42 913</span> photos</dd>
           <dt>Exige</dt><dd>que <code>npm run plan</code> ait déjà tourné (le manifest est la source du lien photo ↔ fichier)</dd>
           <dt>Quand</dt><dd>après chaque nouvel export, ou après un import dans Classic</dd>
         </dl>
@@ -434,7 +451,7 @@
         </div>
         <p>Lance le serveur sur stdio. En usage normal, on ne le lance pas à la main : <code>.mcp.json</code> le déclare et le client le démarre tout seul. La commande sert au débogage.</p>
         <dl class="facts">
-          <dt>Expose</dt><dd><code>search_photos</code>, <code>timeline</code>, <code>stats</code>, <code>get_photo</code>, <code>get_image</code>, <code>list_people</code>, <code>list_places</code>, <code>list_albums</code>, <code>list_groups</code></dd>
+          <dt>Expose</dt><dd><code>search_photos</code>, <code>timeline</code>, <code>stats</code>, <code>get_photo</code>, <code>get_image</code>, <code>find_duplicates</code>, <code>list_people</code>, <code>list_places</code>, <code>list_albums</code>, <code>list_groups</code></dd>
         </dl>
       </article>
 
@@ -475,12 +492,14 @@
             <tr><td><code>manifests/report.md</code></td><td>plan</td><td>Rapport lisible du plan</td></tr>
             <tr><td><code>manifests/progress.jsonl</code></td><td>apply</td><td>Journal en ajout seul — c'est lui qui permet la reprise</td></tr>
             <tr><td><code>work/*-snapshot.*</code></td><td>plan, verify, build-index</td><td>Copies cohérentes des catalogues, jetables</td></tr>
-            <tr><td><code>work/mcp-index.db</code></td><td>build-index</td><td>L'index interrogé par le serveur MCP</td></tr>
+            <tr><td><code>work/mcp-index.db</code></td><td>build-index</td><td>L'index interrogé par le serveur MCP — jetable, recréé à chaque build</td></tr>
+            <tr><td><code>work/mcp-content.db</code></td><td>build-content</td><td>OCR, empreintes visuelles, couleurs — <strong>à garder</strong>, une heure de calcul</td></tr>
+            <tr><td><code>work/raw-decoded/</code></td><td>décodage raw</td><td>Les 766 photos raw en PNG 16 bits — <strong>à garder</strong>, 43 Go</td></tr>
             <tr><td><code>originals/</code></td><td>apply</td><td>L'arbre final : les photos et leurs sidecars</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="section-note">Tout ce qui est sous <code>work/</code> peut être supprimé : la commande qui en a besoin le recrée.</p>
+      <p class="section-note"><strong>Deux exceptions à ne pas supprimer</strong> sous <code>work/</code> : <code>mcp-content.db</code> et <code>raw-decoded/</code>. Le reste — snapshots, index, cache de vignettes — est jetable, la commande qui en a besoin le recrée.</p>
     </section>
 
     <section id="depannage">

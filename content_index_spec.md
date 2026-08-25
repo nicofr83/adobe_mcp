@@ -160,7 +160,10 @@ search_photos({
 ```
 
 `text` additionally matches OCR content through the existing
-`photos_fts.caption` column, which the schema already declares and never fills.
+`photos_fts.caption` column. That column is **not** empty — it already carries
+each photo's title and description from the cloud catalog. OCR text and colour
+are appended to those, never substituted for them; replacing the column would
+silently regress title and description search.
 
 One new tool:
 
