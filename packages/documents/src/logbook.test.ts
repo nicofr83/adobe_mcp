@@ -267,4 +267,43 @@ describe('refreshPageSpan', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('clears the span when a re-read leaves the page with no entries at all', () => {
+    // The limit case of the shrinking re-run: not fewer fixes, none. Without
+    // this the page keeps answering range queries with the span of fixes that
+    // have just been deleted from it.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'logbook-test-'));
+    try {
+      const db = openDocumentStore(path.join(dir, 'documents.db'));
+      putDocument(db, {
+        id: 'logbook', kind: 'handwritten', title: 'x', author: null,
+        sourcePath: 'x.pdf', pageCount: 1, sha256: 'a',
+      });
+      putPage(db, {
+        id: 'logbook/p024', documentId: 'logbook', ordinal: 24,
+        imagePath: 'x.jpg', width: 792, height: 1304, rotation: 0,
+      });
+      putLogEntry(db, {
+        id: 'logbook/p024/001', pageId: 'logbook/p024', seq: 1,
+        date: '1999-12-04', time: '00:00', latitude: 14.4, longitude: -41.9,
+        rawPosition: null, placeName: null, heading: null, wind: null, baro: null,
+        engineHours: null, remark: null,
+        fixConfidence: 'transcribed', remarkConfidence: 'transcribed',
+      });
+      refreshPageSpan(db, 'logbook/p024');
+
+      db.prepare('DELETE FROM log_entries WHERE pageId = ?').run('logbook/p024');
+      refreshPageSpan(db, 'logbook/p024');
+
+      const row = db.prepare('SELECT startAt, endAt, startLat, endLon FROM pages WHERE id = ?')
+        .get('logbook/p024') as Record<string, unknown>;
+      expect(row['startAt']).toBeNull();
+      expect(row['endAt']).toBeNull();
+      expect(row['startLat']).toBeNull();
+      expect(row['endLon']).toBeNull();
+      db.close();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

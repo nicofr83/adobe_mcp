@@ -272,7 +272,18 @@ export function refreshPageSpan(db: Database.Database, pageId: string): void {
     `SELECT date, time, latitude, longitude FROM log_entries
       WHERE pageId = ? ORDER BY date, coalesce(time, '00:00'), seq`,
   ).all(pageId) as { date: string; time: string | null; latitude: number | null; longitude: number | null }[];
-  if (rows.length === 0) return;
+  // A page whose entries have all gone — a re-transcription that read the page
+  // as blank, or a correction that emptied it — must lose its span too. Leaving
+  // the old values would keep the page answering "which pages cover the arrival
+  // at Madeira" with fixes that are no longer on it, which is the same stale
+  // span the delete-then-rewrite exists to prevent, at the limit case of zero.
+  if (rows.length === 0) {
+    db.prepare(
+      `UPDATE pages SET startAt = NULL, endAt = NULL, startLat = NULL, startLon = NULL,
+        endLat = NULL, endLon = NULL WHERE id = ?`,
+    ).run(pageId);
+    return;
+  }
 
   const stamp = (r: { date: string; time: string | null }): string =>
     r.time === null ? r.date : `${r.date}T${r.time}`;
