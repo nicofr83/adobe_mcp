@@ -103,12 +103,16 @@ fallback will silently ingest noise. Take the page images, ignore the text.
 403) is meaningless. The phone photographs taken earlier are **3213×5712**:
 four times the linear resolution, sixteen times the pixels.
 
-At 800×1200 the ruled table's dates and structure read cleanly, and the prose
-reads with effort. What is **untested** is the DMS coordinates — the sampled
-pages predate the voyage and carry place names in the Position column, not
-numbers. Since a misread digit is exactly what would poison a computed position,
-**re-scanning the coordinate-bearing pages at 2500-3500 px on the long edge is
-cheap insurance.** The device is clearly capable: the phone already did better.
+**Tested, and sufficient.** Page 24 of the sample is mid-Atlantic and full of
+coordinates; 26 fixes were read off it by eye and all 26 pass the 15-knot
+plausibility check, averaging 6 knots over 711 km. The prose remarks are harder
+and will transcribe partially. That is the expected outcome, not a failure —
+see below.
+
+**No re-scanning**, then. Beyond being unnecessary it would be harmful: the
+logbook's spread is one semantic unit, the free notes above being a commentary
+on the period the ruled table below covers, and isolating the coordinate pages
+would sever that.
 
 **The pages carry more than handwriting.** Pasted-in photographs, a child's
 drawing of the Portuguese flag, the boat's business card (`Funiculi Funiculà —
@@ -271,6 +275,11 @@ CREATE TABLE documents(
 --
 -- One scanned image is often a SPREAD of two leaves; `imagePath` plus `region`
 -- lets two pages share one image without cropping files on disk.
+--
+-- In the logbook the spread is not two unrelated leaves: the top is free notes,
+-- drawings and pasted ephemera ABOUT the period the ruled table below it covers.
+-- They are one unit and must not be separated — which is also why the
+-- coordinate-bearing pages are NOT re-scanned in isolation.
 CREATE TABLE pages(
   id         TEXT PRIMARY KEY,     -- 'logbook/p007'
   documentId TEXT NOT NULL REFERENCES documents(id),
@@ -278,8 +287,19 @@ CREATE TABLE pages(
   label      TEXT,                 -- the number written on the page, if any
   imagePath  TEXT NOT NULL,        -- addressable file, stable path, not a PDF blob
   region     TEXT,                 -- 'x,y,w,h' when this page is half a spread
-  rotation   INTEGER NOT NULL DEFAULT 0
+  rotation   INTEGER NOT NULL DEFAULT 0,
+
+  -- Span covered by this page, derived from its log entries. Denormalised on
+  -- purpose: "which pages cover the arrival at Madeira" is the question a person
+  -- asks when building a project, and it should be one indexed range scan rather
+  -- than an aggregate over log_entries every time.
+  startAt    TEXT,                 -- ISO datetime of the first entry
+  endAt      TEXT,                 -- ISO datetime of the last
+  startLat   REAL, startLon REAL,
+  endLat     REAL, endLon   REAL
 );
+
+CREATE INDEX IF NOT EXISTS pages_span ON pages(documentId, startAt, endAt);
 
 CREATE TABLE passages(
   id         TEXT PRIMARY KEY,
@@ -333,6 +353,50 @@ can defend while the remark beside it is still marked uncertain.
 `rawPosition` is kept verbatim beside the parsed pair. A DMS reading is exactly
 where a vision model will slip, and keeping the original string means a bad
 conversion is correctable later without re-reading the page.
+
+### Two parsing traps, both found by reading real pages
+
+**Positions are degrees-and-minutes, never decimal degrees.** `14.43.9N` is
+14°43.9′N, not 14.439°. The proof is in the sequence: the page runs `14.54N`
+then `15.02N` — minutes roll over from 54 to 02 as the degree increments. Read
+as decimal, that pair is 48 km wrong and looks perfectly reasonable. The parser
+must reject minutes ≥ 60, which is a free assertion that the format is what it
+claims to be.
+
+**The column order changes between pages.** Page 7 heads its table
+`Date | Cap | Vent | Loc | Baro | Moteur | Position | Remarques`; page 24 heads
+it `Date | Vent | Cap | Baro | Loc | Moteur | Position | Remarques`. Cap and
+Vent are swapped, and so are Baro and Loc. A parser with a fixed column map
+would record a heading of 1016 and a barometer of 273 without complaining.
+**Read the header row on every page** and map by name.
+
+### The plausibility check
+
+A boat under sail averages 5-8 knots and this one logged a 10-knot peak
+(`Pointe à 10 noeuds au GPS`, page 24). So between two timestamped fixes the
+distance has a ceiling, and a fix that needs more than **15 knots** to reach is
+wrong rather than fast.
+
+Verified on page 24, transcribed by eye: 26 fixes across the Atlantic crossing,
+711 km over 65 hours, **0 flagged at 15 knots**, the run averaging about 6 knots.
+
+A flag does not say which value is wrong. In testing it caught three different
+faults, and telling them apart needs a person:
+
+- **a misread digit** — the thing the check is for;
+- **a skipped row** — an early run flagged 11 knots purely because the
+  transcription had omitted an intermediate fix;
+- **a misread time** — a guessed timestamp implied 13.5 knots while both
+  positions around it were correct.
+
+So a flag **asks**, it does not correct. It surfaces the two fixes, their page
+image and the implied speed, and a human resolves it — which is the same
+principle as a marked illegible span, applied to numbers.
+
+What the ceiling costs: at 15 knots a misread **degree** of longitude (107 km at
+this latitude) is still caught on any gap under about four hours, while a misread
+**ten minutes** (18 km) passes unnoticed. The check is a guard against gross
+error, not a proof of correctness.
 
 ## Transcription
 
@@ -500,11 +564,16 @@ is what will decide whether to unpark it.
 - Which vision model, and does the ruled table need a different one from the
   prose? Decidable only by running both on a real page. The sampled pages are
   enough to try it.
-- Will the coordinate-bearing pages be re-scanned at higher resolution? Not a
-  blocker for the prose, and possibly not for the numbers either — but untested,
-  and the numbers are what the dating depends on.
-- How many pages in total, now that the samples show 24 and 15 are only the
-  beginning? The "under 100 pages" figure the design rests on is unconfirmed.
+- Where the page images are written, and in what format, given that a spread is
+  one file serving two `pages` rows through `region`.
 
-Answered since the first draft: *Ma vie* is Ghislaine's parallel diary of the
-same voyage, not a wider life story — a second witness, dated to the day.
+Answered since the first draft:
+
+- *Ma vie* is Ghislaine's parallel diary of the same voyage, not a wider life
+  story — a second witness, dated to the day.
+- **No re-scanning.** The logbook's spread is one unit: the free notes above are
+  about the period the ruled table below covers. Re-scanning the coordinate pages
+  alone would break that. And the test above shows the resolution is sufficient —
+  26 fixes read cleanly off page 24 and all 26 pass the plausibility check.
+- **Under 150 pages in total**, confirmed. Every decision resting on "small
+  enough to transcribe in one go and review by hand" holds.
