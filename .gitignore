@@ -158,3 +158,6 @@ docs/web_site/
 docs/pre-doc/
 docs/ma vie/
 docs/journal de bord/
+# One image per PDF page, rebuilt by packages/documents/tools/bin/pdfpages.
+# Derived from the scans above, and ~45 MB once all 150 pages are in.
+docs/pages/

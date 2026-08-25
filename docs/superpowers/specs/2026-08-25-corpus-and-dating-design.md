@@ -564,10 +564,26 @@ is what will decide whether to unpark it.
 - Which vision model, and does the ruled table need a different one from the
   prose? Decidable only by running both on a real page. The sampled pages are
   enough to try it.
-- Where the page images are written, and in what format, given that a spread is
-  one file serving two `pages` rows through `region`.
+None outstanding.
 
 Answered since the first draft:
+
+- **Page images live in `docs/pages/<document>/pNNN.jpg`**, one per PDF page, at
+  the scan's native resolution, beside a `pages.json` manifest. Produced by
+  `packages/documents/tools/bin/pdfpages`. They are gitignored: derived from the
+  scans, rebuilt by one command, and ~45 MB at full corpus size.
+
+  Native resolution, not higher — these scans hold about 800×1300 pixels per page
+  whatever the declared page box says, so rendering larger invents nothing. The
+  scale is computed per page from the embedded image against the media box,
+  because the box varies from 156×241 to 612×1008 points within one document
+  while the pixels do not.
+
+  Rendering goes through an explicit `CGContext` of a known pixel size, never
+  `NSImage.lockFocus()`: lockFocus renders at the screen's backing scale, which
+  on a Retina display silently produced every image at twice the requested size
+  — double the bytes, no extra detail, and a manifest that disagreed with the
+  files it described.
 
 - *Ma vie* is Ghislaine's parallel diary of the same voyage, not a wider life
   story — a second witness, dated to the day.
