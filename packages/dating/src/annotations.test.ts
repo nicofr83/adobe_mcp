@@ -38,6 +38,14 @@ describe('readAnnotations', () => {
     expect(() => readAnnotations(dir)).toThrow(/a\.jsonl:2/u);
   });
 
+  it('names the line of a bare null, which parses as JSON but is no record', () => {
+    // Valid JSON, not an annotation. Without the guard the first field access
+    // throws a TypeError naming neither the file nor the line, which is useless
+    // to the person hand-editing the file.
+    fs.writeFileSync(path.join(dir, 'a.jsonl'), `${JSON.stringify(correction)}\nnull\n`);
+    expect(() => readAnnotations(dir)).toThrow(/a\.jsonl:2/u);
+  });
+
   it('rejects an unknown kind, so a typo cannot become a silent no-op', () => {
     fs.writeFileSync(path.join(dir, 'a.jsonl'), JSON.stringify({ ...correction, kind: 'corection' }));
     expect(() => readAnnotations(dir)).toThrow(/corection/u);

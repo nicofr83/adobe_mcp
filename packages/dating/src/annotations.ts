@@ -55,6 +55,14 @@ export function readAnnotations(dir: string): Annotation[] {
       }
       const where = `${file}:${i + 1}`;
 
+      // A bare `null`, number or string is valid JSON but not a record. Caught
+      // here so the reader gets `file:line`, not a TypeError from the first
+      // field access — the whole point of this module is that a person editing
+      // the file by hand is told exactly where they broke it.
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+        throw new Error(`${where} is not an annotation object: ${line.slice(0, 80)}`);
+      }
+
       // `kind` was the only field checked before this fix. `id`, `at` and `target`
       // are just as capable of silently addressing nothing — a typo'd target type
       // parses fine and points at no record, same failure mode `kind` guards
