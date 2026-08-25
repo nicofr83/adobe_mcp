@@ -2059,6 +2059,22 @@ CREATE TABLE IF NOT EXISTS log_entries(
 
 CREATE INDEX IF NOT EXISTS log_entries_page ON log_entries(pageId, seq);
 CREATE INDEX IF NOT EXISTS log_entries_time ON log_entries(date, time);
+
+-- One row per (page, mode) that was ATTEMPTED, whatever it yielded.
+--
+-- Resume cannot key on output alone. Some pages carry nothing for a given mode:
+-- a spread of pasted tickets and photographs with no ruled table, or a table
+-- page with no free prose. Those produce zero rows, and a resume that looks only
+-- for zero rows would re-transcribe them on every future run, paying the API
+-- each time and never converging.
+CREATE TABLE IF NOT EXISTS page_passes(
+  pageId    TEXT NOT NULL REFERENCES pages(id),
+  mode      TEXT NOT NULL,          -- 'prose' | 'table'
+  rows      INTEGER NOT NULL,       -- how many were stored; 0 is a valid answer
+  illegible INTEGER NOT NULL,
+  at        TEXT NOT NULL,
+  PRIMARY KEY (pageId, mode)
+);
 ```
 
 - [ ] **Step 2: Write the failing test**
@@ -2359,7 +2375,7 @@ expand into the voyage: 99 is 1999, 02 is 2002."
 
 **Interfaces:**
 - Consumes: everything from Tasks 2, 5, 7, 8, 9, 10.
-- Produces: `pendingPages(db, kind): PendingPage[]`, `transcribeOne(db, page, client, opts): Promise<PageOutcome>`
+- Produces: `pendingPages(db, mode, force?): PendingPage[]`, `recordPass(db, pageId, mode, rows, illegible): void`, `transcribeOne(db, page, opts): Promise<PageOutcome>`
 
 - [ ] **Step 1: Write the failing test**
 
@@ -2371,7 +2387,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDocumentStore, putDocument, putPage, putPassage } from './store.ts';
-import { pendingPages, transcribeOne } from './transcribe.ts';
+import { pendingPages, recordPass, transcribeOne } from './transcribe.ts';
 import type { VisionClient } from './vision.ts';
 
 let dir: string;
@@ -2405,19 +2421,30 @@ describe('pendingPages', () => {
     expect(pendingPages(db, 'prose').map((p) => p.id)).toEqual(['logbook/p001', 'logbook/p002']);
   });
 
-  it('skips a page that already has passages, so a killed run resumes', () => {
-    putPassage(db, {
-      id: 'logbook/p001/001', documentId: 'logbook', pageId: 'logbook/p001',
-      ordinal: 1, text: 'déjà là', confidence: 'transcribed',
-    });
+  it('skips a page already attempted, so a killed run resumes', () => {
+    recordPass(db, 'logbook/p001', 'prose', 3, 0);
     expect(pendingPages(db, 'prose').map((p) => p.id)).toEqual(['logbook/p002']);
   });
 
+  it('does not re-offer a page that legitimately yielded nothing', () => {
+    // Some pages carry nothing for a mode: a spread of pasted tickets and
+    // photographs has no ruled table. Keying resume on rows rather than on the
+    // attempt would re-transcribe those on every run, paying the API each time
+    // and never converging.
+    recordPass(db, 'logbook/p001', 'prose', 0, 0);
+    expect(pendingPages(db, 'prose').map((p) => p.id)).toEqual(['logbook/p002']);
+  });
+
+  it('tracks the two modes separately', () => {
+    // A table page usually has no free prose and vice versa, so attempting one
+    // mode must not mark the other done.
+    recordPass(db, 'logbook/p001', 'table', 25, 0);
+    expect(pendingPages(db, 'prose').map((p) => p.id)).toEqual(['logbook/p001', 'logbook/p002']);
+    expect(pendingPages(db, 'table').map((p) => p.id)).toEqual(['logbook/p002']);
+  });
+
   it('re-lists everything when forced', () => {
-    putPassage(db, {
-      id: 'logbook/p001/001', documentId: 'logbook', pageId: 'logbook/p001',
-      ordinal: 1, text: 'déjà là', confidence: 'transcribed',
-    });
+    recordPass(db, 'logbook/p001', 'prose', 3, 0);
     expect(pendingPages(db, 'prose', true)).toHaveLength(2);
   });
 });
@@ -2456,8 +2483,11 @@ describe('transcribeOne', () => {
     });
     expect(outcome).toMatchObject({ pageId: 'logbook/p001', stored: 0 });
     expect(outcome.error).toMatch(/overloaded/u);
-    // Nothing stored means pendingPages still offers it, so a re-run retries it.
+    // A FAILED call records no pass, so pendingPages still offers it and a
+    // re-run retries it — unlike a page that succeeded with nothing to say.
     expect(pendingPages(db, 'prose').map((p) => p.id)).toContain('logbook/p001');
+    const passes = db.prepare('SELECT COUNT(*) n FROM page_passes').get() as { n: number };
+    expect(passes.n).toBe(0);
   });
 
   it('stores log entries and refreshes the page span in table mode', async () => {
@@ -2539,19 +2569,40 @@ export interface TranscribeOptions {
 }
 
 /**
- * Pages with nothing stored for this mode yet.
+ * Pages not yet ATTEMPTED in this mode.
  *
- * Resume is per page, which is all 150 pages need: no batching, no chunk
- * bookkeeping. A page that failed stored nothing, so it comes back next run.
+ * Keyed on the attempt, not on its output. Some pages carry nothing for a given
+ * mode — a spread of pasted tickets and photographs with no ruled table, or a
+ * table page with no free prose — and those legitimately store zero rows. A
+ * resume that looked for zero rows would re-transcribe them on every run,
+ * paying the API each time and never converging.
+ *
+ * A page whose call FAILED records no pass, so it does come back next run.
  */
 export function pendingPages(db: Database.Database, mode: Mode, force = false): PendingPage[] {
-  const table = mode === 'prose' ? 'passages' : 'log_entries';
   const sql = force
     ? 'SELECT id, documentId, imagePath FROM pages ORDER BY documentId, ordinal'
     : `SELECT p.id, p.documentId, p.imagePath FROM pages p
-        WHERE NOT EXISTS (SELECT 1 FROM ${table} x WHERE x.pageId = p.id)
+        WHERE NOT EXISTS (
+          SELECT 1 FROM page_passes pp WHERE pp.pageId = p.id AND pp.mode = @mode)
         ORDER BY p.documentId, p.ordinal`;
-  return db.prepare(sql).all() as PendingPage[];
+  return db.prepare(sql).all(force ? {} : { mode }) as PendingPage[];
+}
+
+/** Records that a page was attempted in this mode, whatever it yielded. */
+export function recordPass(
+  db: Database.Database,
+  pageId: string,
+  mode: Mode,
+  rows: number,
+  illegible: number,
+): void {
+  db.prepare(
+    `INSERT INTO page_passes(pageId, mode, rows, illegible, at)
+     VALUES (?, ?, ?, ?, datetime('now'))
+     ON CONFLICT(pageId, mode) DO UPDATE SET
+       rows = excluded.rows, illegible = excluded.illegible, at = excluded.at`,
+  ).run(pageId, mode, rows, illegible);
 }
 
 export async function transcribeOne(
@@ -2598,6 +2649,7 @@ function storeProse(db: Database.Database, page: PendingPage, reply: string): Pa
     });
   });
   run();
+  recordPass(db, page.id, 'prose', result.paragraphs.length, result.illegible);
   return { pageId: page.id, stored: result.paragraphs.length, illegible: result.illegible, flags: [] };
 }
 
@@ -2625,6 +2677,7 @@ function storeTable(db: Database.Database, page: PendingPage, reply: string): Pa
   const illegible = entries.filter(
     (e) => e.fixConfidence === 'uncertain' || e.remarkConfidence === 'uncertain',
   ).length;
+  recordPass(db, page.id, 'table', entries.length, illegible);
   return { pageId: page.id, stored: entries.length, illegible, flags };
 }
 ```
