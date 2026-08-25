@@ -531,8 +531,9 @@ reads its manifest into the `pages` table.
 
 **Files:**
 - Create: `packages/documents/src/pdf.ts`
+- Create: `packages/documents/src/hash.ts`
+- Create: `packages/documents/src/cli.ts`
 - Test: `packages/documents/src/pdf.test.ts`
-- Modify: `packages/documents/src/cli.ts` (created here)
 
 **Interfaces:**
 - Consumes: `PageRow`, `putPage`, `putDocument`, `openDocumentStore` from Task 2.
@@ -1177,16 +1178,14 @@ export function formatDegreesMinutes(value: number, axis: 'lat' | 'lon'): string
  * coordinates. Those belong in `placeName`, and the caller decides which.
  */
 export function parsePositionPair(raw: string): { lat: number; lon: number } | null {
-  const parts = raw.trim().split(/\s{2,}|\s*\/\s*|,/u).filter((p) => p.trim().length > 0);
   const candidates = raw.trim().match(/\d{1,3}[.\s]\d{1,2}(?:[.\s]\d)?\s*[NSEW]/giu) ?? [];
-  if (candidates.length !== 2 || parts.length > 3) {
-    if (candidates.length !== 2) return null;
-  }
+  if (candidates.length !== 2) return null;
   try {
-    const [a, b] = candidates.map((c) => parseDegreesMinutes(c));
-    const latRaw = candidates[0] ?? '';
-    const isLatFirst = /[NS]\s*$/iu.test(latRaw);
-    return isLatFirst ? { lat: a as number, lon: b as number } : { lat: b as number, lon: a as number };
+    const [first, second] = candidates.map((c) => parseDegreesMinutes(c)) as [number, number];
+    // Latitude is written first here, but the hemisphere letter is what settles
+    // it — a cell reading "45.35W 15.02N" must not be read upside down.
+    const latFirst = /[NS]\s*$/iu.test(candidates[0] as string);
+    return latFirst ? { lat: first, lon: second } : { lat: second, lon: first };
   } catch {
     return null;
   }
