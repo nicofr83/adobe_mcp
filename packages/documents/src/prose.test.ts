@@ -59,6 +59,30 @@ describe('parseProseReply', () => {
     const reply = JSON.stringify({ dateFrom: '4 août 1999', paragraphs: ['x'] });
     expect(() => parseProseReply(reply)).toThrow(/ISO/u);
   });
+
+  it('rejects a nested object in paragraphs instead of coercing it to "[object Object]"', () => {
+    const reply = JSON.stringify({ dateFrom: null, paragraphs: ['ok', { a: 1 }] });
+    expect(() => parseProseReply(reply)).toThrow(/paragraphs\[1\]/u);
+  });
+
+  it('rejects a null in paragraphs, indistinguishable once coerced from a page whose text is literally "null"', () => {
+    const reply = JSON.stringify({ dateFrom: null, paragraphs: ['ok', null] });
+    expect(() => parseProseReply(reply)).toThrow(/paragraphs\[1\]/u);
+  });
+
+  it('rejects a number in paragraphs', () => {
+    const reply = JSON.stringify({ dateFrom: null, paragraphs: [42] });
+    expect(() => parseProseReply(reply)).toThrow(/paragraphs\[0\]/u);
+  });
+
+  it('still parses a well-formed array of strings exactly as before', () => {
+    const reply = JSON.stringify({ dateFrom: '2000-01-01', paragraphs: ['a', 'b'] });
+    expect(parseProseReply(reply)).toEqual({
+      dateFrom: '2000-01-01',
+      paragraphs: ['a', 'b'],
+      illegible: 0,
+    });
+  });
 });
 
 describe('countIllegible', () => {

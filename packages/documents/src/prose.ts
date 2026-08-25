@@ -62,7 +62,13 @@ export function parseProseReply(reply: string): ProseResult {
   }
   const obj = raw as { dateFrom?: unknown; paragraphs?: unknown };
   if (!Array.isArray(obj.paragraphs)) throw new Error('reply has no paragraphs array');
-  const paragraphs = obj.paragraphs.map(String).map((p) => p.trim()).filter((p) => p.length > 0);
+  obj.paragraphs.forEach((p: unknown, i: number) => {
+    if (typeof p !== 'string') {
+      const type = p === null ? 'null' : Array.isArray(p) ? 'array' : typeof p;
+      throw new Error(`paragraphs[${i}] is not a string, got ${type}: ${JSON.stringify(p)}`);
+    }
+  });
+  const paragraphs = (obj.paragraphs as string[]).map((p) => p.trim()).filter((p) => p.length > 0);
 
   let dateFrom: string | null = null;
   if (typeof obj.dateFrom === 'string' && obj.dateFrom.length > 0) {
