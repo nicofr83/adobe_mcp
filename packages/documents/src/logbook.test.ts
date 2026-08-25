@@ -66,6 +66,33 @@ describe('parseLogDate', () => {
     expect(parseLogDate('25:00', { lastDate: '1999-12-04', year: 1999 }))
       .toEqual({ date: '1999-12-04', time: null });
   });
+
+  it('reads a cell that is entirely a time as a time, even when its digits also look like a valid day and month', () => {
+    // `15.10` is 15h10 on page 30, not the 15th of October. A month-range check
+    // alone is not enough: 10, 12 and 05 are all valid months, so `15.10`,
+    // `8.12` and `3.05` would misread as dates under that check alone, and
+    // because the date carries forward, one such cell poisons every row below
+    // it on the page.
+    const ctx = { lastDate: '2000-03-01', year: 2000 };
+    expect(parseLogDate('15.10', ctx)).toEqual({ date: '2000-03-01', time: '15:10' });
+    expect(parseLogDate('8.12', ctx)).toEqual({ date: '2000-03-01', time: '08:12' });
+    expect(parseLogDate('3.05', ctx)).toEqual({ date: '2000-03-01', time: '03:05' });
+  });
+
+  it('keeps the date, not just the time, when a time trails a day/month token in the same cell', () => {
+    // The whole-cell time check above must not swallow these: here the time
+    // sits after a separate date token, so the cell as a whole is longer than
+    // just a time, and the date it carries must survive.
+    expect(parseLogDate('5/12 3.15', { lastDate: null, year: 1999 }))
+      .toEqual({ date: '1999-12-05', time: '03:15' });
+    expect(parseLogDate('1/3 13.00', { lastDate: null, year: 2000 }))
+      .toEqual({ date: '2000-03-01', time: '13:00' });
+  });
+
+  it('reads a day/month cell with no time and no year established from context', () => {
+    expect(parseLogDate('4/12', { lastDate: null, year: 1999 }))
+      .toEqual({ date: '1999-12-04', time: null });
+  });
 });
 
 describe('pageYear', () => {
@@ -116,6 +143,16 @@ describe('toLogEntries', () => {
     ];
     const entries = toLogEntries(rows, 'logbook/p024');
     expect(entries.map((e) => e.date)).toEqual(['1999-12-04', '1999-12-04']);
+  });
+
+  it('does not let a bare time whose digits look like a valid day/month poison the rows below it', () => {
+    const rows: TableRow[] = [
+      { ...EMPTY, date: '4/12/99 0.00', position: '14.25N 41.55W' },
+      { ...EMPTY, date: '15.10', position: '14.30N 42.00W' },
+      { ...EMPTY, date: '9.45', position: '14.33N 42.48.9W' },
+    ];
+    const entries = toLogEntries(rows, 'logbook/p024');
+    expect(entries.map((e) => e.date)).toEqual(['1999-12-04', '1999-12-04', '1999-12-04']);
   });
 });
 

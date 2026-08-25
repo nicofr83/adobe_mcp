@@ -47,6 +47,8 @@ export interface LogEntryRow {
 const FULL_DATE = /^\s*(\d{1,2})[./-](\d{1,2})[./-](\d{1,4})/u;
 const DAY_MONTH = /^\s*(\d{1,2})[./-](\d{1,2})(?![./-]?\d)/u;
 const TIME = /(?:^|\s)(\d{1,2})[h:.](\d{2})\s*$/u;
+/** A cell with nothing in it but a time — no separate date token before it. */
+const WHOLE_TIME = /^\d{1,2}[h:.]\d{2}$/u;
 
 /**
  * Expands a written year into the voyage, which ran 1998 to 2002.
@@ -89,6 +91,18 @@ export function parseLogDate(
 ): { date: string; time: string | null } | null {
   const text = raw.trim();
   const time = parseTime(text);
+
+  // A cell entirely consumed by a time pattern IS a time, never a date: `15.10`
+  // is 15h10 on page 30, not the 15th of October, even though 10 is a perfectly
+  // valid month. This has to run before the day/month branch below, because the
+  // two share separator characters and a two-digit second group — a month-range
+  // check alone does not catch it (10, 12 and 05 are all valid months). It does
+  // not fire on a combined cell like `5/12 3.15`: there the time trails a
+  // separate date token, so the whole trimmed cell is longer than just the time.
+  if (WHOLE_TIME.test(text)) {
+    if (context.lastDate !== null) return { date: context.lastDate, time };
+    return null;
+  }
 
   const full = FULL_DATE.exec(text);
   if (full !== null) {
