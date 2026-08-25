@@ -148,10 +148,18 @@ Six narrative pages under `docs/web_site/1999/` hold ~16 500 words between them
 the same narrative as the Word files. **Prefer the HTML**: it is complete,
 readable without a converter, and immune to the OLE damage.
 
-**Encoding: `cp1252`, never `latin-1`.** No page declares a charset. Read as
-latin-1, the typographic apostrophe (byte `0x92`) becomes a control character and
-vanishes silently — `d'un cyclone` reads `dun cyclone`. The text still *looks*
-fine, which is what makes the mistake survive a casual check.
+**Encoding: `cp1252`, never `latin-1`.** No page declares a charset. Decoded as
+latin-1, the typographic apostrophe (byte `0x92`) becomes a C1 control character
+and vanishes on output — `d'un cyclone` reads `dun cyclone`. The text still
+*looks* fine, which is what makes the mistake survive a casual check.
+
+One precision, because it decides which tool is safe. The WHATWG Encoding
+standard **aliases the label `latin1` to windows-1252**, so
+`new TextDecoder('latin1')` is not the hazard — it decodes `0x92` correctly. The
+hazard is the byte-for-codepoint path: Node's `Buffer.toString('latin1')`,
+`readFileSync(path, 'latin1')`, and Python's `open(..., encoding='latin-1')`.
+Those are exactly the calls a reader reaches for, and the ones that lose the
+apostrophe.
 
 ### Total size, and what follows from it
 
