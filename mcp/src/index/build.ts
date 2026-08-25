@@ -187,8 +187,8 @@ function writeAll(
   const contentBySha = loadContent(contentPath);
   log(
     contentBySha === null
-      ? 'no content store, captions left empty'
-      : `content store loaded: captions available for ${contentBySha.size} photos`,
+      ? 'no content store: no OCR text and no colour, title and description still indexed'
+      : `content store loaded: OCR and colour available for ${contentBySha.size} photos`,
   );
 
   const run = db.transaction((rows: readonly PhotoRecord[]) => {

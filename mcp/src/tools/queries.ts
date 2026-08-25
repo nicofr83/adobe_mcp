@@ -52,7 +52,6 @@ const SORTS: Record<string, string> = {
 function ftsQuery(text: string, column?: string): string {
   const prefix = column === undefined ? '' : `${column} : `;
   const terms = text
-    // eslint-disable-next-line no-control-regex
     .split(/\s+/u)
     .map((t) => t.replace(/["*^:()-]|[\u0000-\u001f\u007f]/gu, ' ').trim())
     .filter((t) => t.length > 0)
@@ -150,6 +149,11 @@ function buildClauses(args: SearchArgs): Clauses {
   // `0` rather than a sentinel FTS query: there is no token guaranteed absent
   // from a corpus of 42 913 photos, and the obvious candidate would embed the
   // NUL byte this function exists to strip.
+  // Always the subquery form `p.id IN (SELECT rowid FROM photos_fts WHERE … MATCH ?)`.
+  // Never `WHERE photos_fts MATCH ? AND rowid = ?`: on a contentless FTS5 table
+  // that form silently IGNORES a BOUND rowid and returns the corpus count, while
+  // the same query with a literal rowid returns 1. It fails as a wrong number,
+  // not as an error, so it survives a casual test.
   if (args.text !== undefined && args.text.trim().length > 0) {
     const query = ftsQuery(args.text);
     if (query.length === 0) where.push('0');

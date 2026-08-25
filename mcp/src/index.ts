@@ -3,6 +3,7 @@ import path from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
+import { rejectUnknownFilters } from './tools/filters.ts';
 import { loadConfig, paths } from './config.ts';
 import { findDuplicates } from './content/duplicates.ts';
 import { ensureIndex } from './index/build.ts';
@@ -22,7 +23,7 @@ const json = (value: unknown) => ({
 });
 
 const searchShape = {
-  text: z.string().optional().describe('Free text over path, outing, album, place, people, tags, title, description and text read out of the image'),
+  text: z.string().optional().describe('Free text over path, outing, album, place, people, tags, title, description, dominant colour and text read out of the image'),
   inImage: z.string().optional().describe('Text read out of the image itself by OCR, and nothing else — not the album, not the title, not the dominant colour. 7 785 photos carry some. Use this rather than `text` when the words must be IN the picture: `text: "recette"` returns 745 photos because they sit in a folder named Recettes, `inImage: "recette"` returns the 69 that show the word.'),
   year: z.number().int().optional(),
   month: z.number().int().min(1).max(12).optional(),
@@ -57,7 +58,11 @@ server.tool(
   'search_photos',
   'Search the Lightroom library. Combine any filters: text, text read out of the image (OCR), date, outing, album, person, place, camera, rating, keyword or auto-tag. Returns paged summaries with the file path.',
   searchShape,
-  async (args) => json(searchPhotos(db, args as SearchArgs)),
+  async (args) => {
+    const bad = rejectUnknownFilters(args, searchShape, 'search_photos');
+    if (bad !== null) return { content: [{ type: 'text' as const, text: bad }], isError: true };
+    return json(searchPhotos(db, args as SearchArgs));
+  },
 );
 
 server.tool(
@@ -132,11 +137,17 @@ server.tool(
   async ({ by }) => json(stats(db, by)),
 );
 
+const timelineShape = { granularity: z.enum(['year', 'month']), ...searchShape };
+
 server.tool(
   'timeline',
   'Photo counts per year or per month, accepting the same filters as search_photos.',
-  { granularity: z.enum(['year', 'month']), ...searchShape },
-  async ({ granularity, ...args }) => json(timeline(db, granularity, args as SearchArgs)),
+  timelineShape,
+  async ({ granularity, ...args }) => {
+    const bad = rejectUnknownFilters({ granularity, ...args }, timelineShape, 'timeline');
+    if (bad !== null) return { content: [{ type: 'text' as const, text: bad }], isError: true };
+    return json(timeline(db, granularity, args as SearchArgs));
+  },
 );
 
 server.tool(
