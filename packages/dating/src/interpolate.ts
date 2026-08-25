@@ -38,14 +38,23 @@ export function interpolatePosition(
 }
 
 /**
- * Spreads `count` photos evenly inside a window, as ISO dates.
+ * Spreads `count` photos evenly inside a window, as timestamps.
  *
  * Evenly, not at the edges: an album's photos were taken during a leg, not at
  * the instant it started and the instant it ended.
+ *
+ * Kept distinct from `distributeAcross` so a caller that needs to bracket a
+ * photo against `TimedFix`es (as `propose.ts` does) can use the same instant
+ * it derives the date string from — the two must never be computed
+ * separately, or a photo's date and its bracket can silently disagree.
  */
-export function distributeAcross(count: number, from: number, to: number): string[] {
+export function distributeTimestamps(count: number, from: number, to: number): number[] {
   if (count <= 0) return [];
   const step = (to - from) / (count + 1);
-  return Array.from({ length: count }, (_, i) =>
-    new Date(from + step * (i + 1)).toISOString().slice(0, 10));
+  return Array.from({ length: count }, (_, i) => from + step * (i + 1));
+}
+
+/** Same spread, rendered as ISO dates. See `distributeTimestamps` for why the two are split. */
+export function distributeAcross(count: number, from: number, to: number): string[] {
+  return distributeTimestamps(count, from, to).map((t) => new Date(t).toISOString().slice(0, 10));
 }

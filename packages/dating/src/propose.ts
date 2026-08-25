@@ -1,5 +1,5 @@
 import type { Annotation } from './annotations.ts';
-import { distributeAcross, interpolatePosition, type TimedFix } from './interpolate.ts';
+import { distributeTimestamps, interpolatePosition, type TimedFix } from './interpolate.ts';
 
 export interface AlbumPhoto {
   readonly id: number;
@@ -26,7 +26,31 @@ export interface Proposal {
   readonly positionSource: 'logbook-interpolated' | null;
   readonly evidence: readonly string[];
   readonly spanHours: number | null;
+  /**
+   * Describes `date` only. A hand dating (`'manual'`) says nothing about the
+   * position: it can be `'manual'` while `latitude`/`longitude` are still
+   * machine-interpolated — check `positionSource` for that half of the row.
+   */
   readonly confidence: 'proposed' | 'manual';
+}
+
+/**
+ * A `dating` annotation's `target.id` for a photo must resolve to that photo's
+ * numeric id. `target.id` is `string | number` by contract (see
+ * `annotations.ts`), so a typo like `'photo-two'` would otherwise become `NaN`
+ * — matching no photo, indistinguishable from an annotation that was never
+ * read. Throws instead, naming both ids, the same way a malformed line in the
+ * source file throws rather than vanishing silently.
+ */
+function toPhotoId(annotation: Annotation): number {
+  const raw = annotation.target.id;
+  const id = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isFinite(id)) {
+    throw new Error(
+      `annotation ${annotation.id} has a malformed photo target id: ${JSON.stringify(raw)}`,
+    );
+  }
+  return id;
 }
 
 /** Hand datings, keyed by photo id. They outrank every computed value. */
@@ -35,7 +59,7 @@ function handDatings(annotations: readonly Annotation[]): Map<number, string> {
   for (const a of annotations) {
     if (a.kind !== 'dating' || a.target.type !== 'photo') continue;
     const value = a.value as { date?: unknown };
-    if (typeof value.date === 'string') out.set(Number(a.target.id), value.date);
+    if (typeof value.date === 'string') out.set(toPhotoId(a), value.date);
   }
   return out;
 }
@@ -73,14 +97,16 @@ export function proposeForAlbum(
   }
 
   const ordered = [...photos].sort((a, b) => a.ordinal - b.ordinal);
-  const spread = distributeAcross(ordered.length, window.from, window.to);
-  const evidence = window.fixes.map((f) => f.id);
-  const spanHours = (window.to - window.from) / 3.6e6;
+  const spread = distributeTimestamps(ordered.length, window.from, window.to);
 
   return ordered.map((photo, i) => {
     const hand = byHand.get(photo.id);
-    const date = hand ?? (spread[i] as string);
-    const at = Date.parse(`${date}T12:00:00Z`);
+    // The timestamp that places the photo must be the same one that looks up
+    // its bracket, or the two can drift (item 3: a re-parsed date can land a
+    // few hours past the fix it was computed from). A hand dating has no
+    // such timestamp; noon UTC of the stated day is the honest reading for it.
+    const at = hand !== undefined ? Date.parse(`${hand}T12:00:00Z`) : (spread[i] as number);
+    const date = hand ?? new Date(at).toISOString().slice(0, 10);
     const pair = surrounding(window.fixes, at);
     const position = pair === null ? null : interpolatePosition(pair[0], pair[1], at);
     return {
@@ -90,8 +116,10 @@ export function proposeForAlbum(
       latitude: position?.lat ?? null,
       longitude: position?.lon ?? null,
       positionSource: position === null ? null : ('logbook-interpolated' as const),
-      evidence: pair === null ? evidence : [pair[0].id, pair[1].id],
-      spanHours: position?.spanHours ?? spanHours,
+      // No pair, no claim: citing fixes or a span that did not bracket this
+      // date would assert evidence the data does not support (item 1).
+      evidence: pair === null ? [] : [pair[0].id, pair[1].id],
+      spanHours: position?.spanHours ?? null,
       confidence: hand === undefined ? ('proposed' as const) : ('manual' as const),
     };
   });

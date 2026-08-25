@@ -10,12 +10,14 @@ export const DATING_SCHEMA = `
 CREATE TABLE IF NOT EXISTS proposals(
   photoId        INTEGER PRIMARY KEY,
   date           TEXT,
-  dateSource     TEXT NOT NULL,   -- logbook-bracket | logbook-interpolated | manual
+  dateSource     TEXT NOT NULL,   -- logbook-bracket | manual
   latitude       REAL, longitude REAL,
-  positionSource TEXT,
+  positionSource TEXT,            -- logbook-interpolated | null
   evidence       TEXT NOT NULL,   -- JSON array of log_entry ids
   spanHours      REAL,
-  confidence     TEXT NOT NULL,   -- proposed | manual
+  -- proposed | manual. Describes the date column only: a manual (hand-dated)
+  -- row can still carry a machine-interpolated position — read positionSource.
+  confidence     TEXT NOT NULL,
   createdAt      TEXT NOT NULL
 );
 
