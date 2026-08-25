@@ -72,6 +72,8 @@ export async function runBuildContent(options: { readonly force: boolean }): Pro
   let done = 0;
   let failed = 0;
   let skipped = 0;
+  let unreachable = 0;
+  let thumbFailures = 0;
   let diedEarly = false;
 
   const write = store.transaction((batch: { photo: PendingPhoto; result: PassResult }[]) => {
@@ -91,14 +93,24 @@ export async function runBuildContent(options: { readonly force: boolean }): Pro
   try {
     let batch: { photo: PendingPhoto; result: PassResult }[] = [];
     for (const photo of pending) {
-      const source = decodeSource(photo.path, originalsRoot, rawDecoded);
-      if (source === null || !fs.existsSync(source)) {
+      const resolved = decodeSource(photo.path, originalsRoot, rawDecoded);
+      if (resolved.kind === 'video') {
         skipped += 1;
         continue;
       }
-      const result = await helper.run(source, path.join(scratch, `${photo.sha256}.jpg`));
-      if (result.ok) done += 1;
-      else failed += 1;
+      if (resolved.kind === 'outside' || !fs.existsSync(resolved.path)) {
+        // Not the by-design video skip: a photo the index lists that this pass
+        // cannot reach. Counting it in the same tally would hide a broken export
+        // root or a missing file behind "skipped", which reads as intentional.
+        unreachable += 1;
+        if (unreachable <= 10) log(`  unreachable: ${photo.path}`);
+        continue;
+      }
+      const result = await helper.run(resolved.path, path.join(scratch, `${photo.sha256}.jpg`));
+      if (result.ok) {
+        done += 1;
+        if (result.thumbError !== undefined) thumbFailures += 1;
+      } else failed += 1;
       batch.push({ photo, result });
 
       if (batch.length >= 200) {
@@ -106,8 +118,9 @@ export async function runBuildContent(options: { readonly force: boolean }): Pro
         batch = [];
         const elapsed = Number(process.hrtime.bigint() - startedAt) / 1e9;
         const rate = (done + failed) / Math.max(elapsed, 0.001);
-        const left = (pending.length - done - failed - skipped) / Math.max(rate, 0.001);
-        log(`${done + failed}/${pending.length} — ${failed} failed, ${skipped} skipped — ` +
+        const seen = done + failed + skipped + unreachable;
+        const left = (pending.length - seen) / Math.max(rate, 0.001);
+        log(`${seen}/${pending.length} — ${failed} failed, ${skipped} skipped — ` +
             `${rate.toFixed(1)}/s, ~${(left / 60).toFixed(0)} min left`);
       }
 
@@ -128,12 +141,28 @@ export async function runBuildContent(options: { readonly force: boolean }): Pro
   }
 
   if (diedEarly) {
-    const remaining = pending.length - done - failed - skipped;
-    log(`\nhelper died — stopped early with ${remaining} photos left untouched`);
+    // Only `done` wrote rows. A failed photo left nothing behind and is as
+    // untouched as one never reached, so subtracting it here would under-report
+    // the work remaining — inside the very message whose job is to be honest
+    // about it.
+    const remaining = pending.length - done;
+    log(`\nhelper died — stopped early with ${remaining} photos left to do`);
     log('re-run "build-content": it resumes from here, nothing above was lost');
+    // Non-zero: a caller that cannot see this text — a script, a cron entry —
+    // would otherwise record a partial pass as a success.
+    process.exitCode = 1;
     return;
   }
 
   log(`\nfinished: ${done} done, ${failed} failed, ${skipped} skipped`);
+  if (thumbFailures > 0) {
+    // The stage-A signals for these photos are stored; only the thumbnails are
+    // missing, and stage B is what needs them. Re-run with --force to redo them.
+    log(`${thumbFailures} thumbnails could not be written — the OCR and hashes were still stored`);
+  }
+  if (unreachable > 0) {
+    log(`${unreachable} photos unreachable — the index lists them, this pass could not open them`);
+    process.exitCode = 1;
+  }
   log(`thumbnails in ${scratch} — stage B consumes them`);
 }

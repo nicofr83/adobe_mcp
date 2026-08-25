@@ -29,12 +29,21 @@ export async function renderImage(
   rawDecodedRoot: string,
   originalsRoot: string,
 ): Promise<ImageResult> {
-  const source = decodeSource(photoPath, originalsRoot, rawDecodedRoot);
-  if (source === null) {
+  const resolved = decodeSource(photoPath, originalsRoot, rawDecodedRoot);
+  if (resolved.kind === 'video') {
     throw new Error(
       `Cannot render ${path.extname(photoPath)} — video has no still to render. The path is still usable.`,
     );
   }
+  if (resolved.kind === 'outside') {
+    // Not a property of the photo: the configured export root disagrees with the
+    // paths in the index. Saying "video" here would send the reader after the
+    // wrong bug, and in this state every photo fails the same way.
+    throw new Error(
+      `${photoPath} is outside the export root ${originalsRoot} — check the configured target.`,
+    );
+  }
+  const source = resolved.path;
   if (!fs.existsSync(source)) throw new Error(`File not found: ${source}`);
 
   const edge = Math.min(Math.max(maxEdge, 64), 2048);

@@ -37,11 +37,18 @@ a path. Keying on `sha256` — already present on `photos` and in
 | OCR text | 15 % carry text | ~55 min | Prescriptions, screenshots, signs, recipes, capture notes |
 | Image embedding | 100 % | 1–3 h | "a red boat at sunset", "photos like this one" |
 | dHash | 100 % | free | Near-duplicates |
-| Dominant colour | 100 % | free | "the yellow ones" |
+| Dominant colour | 100 % | free | "the yellow ones" — for the 39 % that have one |
 | Caption (VLM) | deferred | 12–36 h | Out of scope for this spec |
 
 All four derive from **one decoded image**. Decoding dominates the cost, so the
 pass decodes once and emits everything.
+
+The colour is the **mean** of the image, then named by hue. Measured over the
+41 913 rows: 60.6 % have max(r,g,b) − min(r,g,b) < 25 and come out grey, white or
+black. That is a property of photographs, not a defect — a beach at midday
+averages to beige — but it means colour is a weak filter that works well on the
+minority of photos genuinely dominated by one hue, and says nothing about the
+rest. It is not a palette and cannot answer "photos containing red".
 
 ### OCR
 

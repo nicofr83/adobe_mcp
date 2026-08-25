@@ -4,11 +4,11 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { openContentStore, putOcr, putVisual } from '../content/store.ts';
-import { ftsCaption, loadContent } from './content.ts';
+import { ftsCaption, loadContent, openContentReader } from './content.ts';
 
 describe('ftsCaption', () => {
   it('joins OCR text and colour into one searchable field', () => {
-    expect(ftsCaption('250 g de farine', 'yellow')).toBe('250 g de farine yellow');
+    expect(ftsCaption('250 g de farine', 'yellow')).toBe('yellow 250 g de farine');
   });
 
   it('collapses newlines, which FTS would otherwise keep as-is', () => {
@@ -21,6 +21,15 @@ describe('ftsCaption', () => {
 
   it('caps runaway OCR so one screenshot of a wall of text cannot dominate the index', () => {
     expect(ftsCaption('mot '.repeat(5000), null).length).toBeLessThanOrEqual(4000);
+  });
+
+  it('keeps the colour when the OCR text alone overflows the cap', () => {
+    // 22 photos in the live library carry 4000+ characters of text. Appending the
+    // colour would have put it past the cut, losing "green" on exactly the photos
+    // that have the most to say.
+    const caption = ftsCaption('mot '.repeat(5000), 'green');
+    expect(caption.startsWith('green ')).toBe(true);
+    expect(caption.length).toBeLessThanOrEqual(4000);
   });
 });
 
@@ -53,20 +62,31 @@ describe('loadContent', () => {
     const dbPath = path.join(dir, 'content.db');
     try {
       openContentStore(dbPath).close();
-      loadContent(dbPath);
 
-      // Reproduces the connection loadContent opened internally (now closed) to
-      // prove writing through it fails — this is exactly what a prior review found
-      // did NOT throw when the store was attached onto a read-write handle instead.
-      const reopened = new Database(dbPath, { readonly: true, fileMustExist: true });
+      // Assert on THE connection loadContent uses, not on a second one opened
+      // here: a previous version of this test opened its own read-only handle and
+      // checked that IT rejected writes, which stayed true no matter what
+      // loadContent did — it passed unchanged against a loadContent that opened
+      // the store read-write and inserted a row.
+      const db = openContentReader(dbPath);
       try {
+        expect(db.readonly).toBe(true);
         expect(() =>
-          reopened
+          db
             .prepare("INSERT INTO ocr(sha256, text, lang, blocks, createdAt) VALUES ('x','x',NULL,1,'x')")
             .run(),
         ).toThrow();
       } finally {
-        reopened.close();
+        db.close();
+      }
+      // And loadContent leaves nothing behind: it must not have written either.
+      loadContent(dbPath);
+      const audit = new Database(dbPath, { readonly: true, fileMustExist: true });
+      try {
+        const { n } = audit.prepare('SELECT COUNT(*) AS n FROM ocr').get() as { n: number };
+        expect(n).toBe(0);
+      } finally {
+        audit.close();
       }
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

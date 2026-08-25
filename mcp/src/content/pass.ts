@@ -5,12 +5,14 @@ import type { Readable, Writable } from 'node:stream';
 export type PassResult =
   | { readonly ok: true; readonly ocr: string; readonly lang: string | null;
       readonly blocks: number; readonly dhash: bigint;
-      readonly r: number; readonly g: number; readonly b: number }
+      readonly r: number; readonly g: number; readonly b: number;
+      readonly thumbError?: string }
   | { readonly ok: false; readonly error: string };
 
 interface RawLine {
   ok?: boolean; ocr?: string; lang?: string | null; blocks?: number;
-  dhash?: string; r?: number; g?: number; b?: number; error?: string;
+  dhash?: string; r?: number; g?: number; b?: number;
+  error?: string; thumbError?: string;
 }
 
 /** dhash arrives as 16 hex chars because JSON numbers cannot hold 64 bits exactly. */
@@ -22,13 +24,26 @@ export function parsePassLine(line: string): PassResult {
     return { ok: false, error: `unparseable helper output: ${line.slice(0, 80)}` };
   }
   if (raw.ok !== true) return { ok: false, error: raw.error ?? 'helper reported failure' };
+
+  // Inside the try, not after it: BigInt() throws a SyntaxError on a malformed
+  // hex string, and this function is called from a readline 'line' handler,
+  // where an escaping throw kills the process past any caller's try/finally.
+  // A bad line must degrade to a failed photo, never take the pass down.
+  let dhash: bigint;
+  try {
+    dhash = BigInt(`0x${raw.dhash ?? '0'}`);
+  } catch {
+    return { ok: false, error: `unreadable dhash: ${String(raw.dhash).slice(0, 32)}` };
+  }
+
   return {
     ok: true,
     ocr: raw.ocr ?? '',
     lang: raw.lang ?? null,
     blocks: raw.blocks ?? 0,
-    dhash: BigInt(`0x${raw.dhash ?? '0'}`),
+    dhash,
     r: raw.r ?? 0, g: raw.g ?? 0, b: raw.b ?? 0,
+    ...(raw.thumbError === undefined ? {} : { thumbError: raw.thumbError }),
   };
 }
 

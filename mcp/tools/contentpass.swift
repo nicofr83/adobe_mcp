@@ -50,7 +50,10 @@ func dhash(_ image: CIImage) -> UInt64 {
     return hash
 }
 
-/// Mean colour of the 32x32 render — cheap, stable, and enough to answer "the yellow ones".
+/// Mean colour of the 32x32 render — cheap and stable, but a mean, not a palette.
+/// Measured over the whole library, 60.6% of photos land within 25 of neutral and
+/// name out as grey/white/black. It answers "the yellow ones" for photos genuinely
+/// dominated by one hue and says nothing useful about the rest.
 func dominant(_ image: CIImage) -> (Int, Int, Int) {
     guard let px = render(image, width: 32, height: 32) else { return (0, 0, 0) }
     var r = 0, g = 0, b = 0
@@ -142,11 +145,17 @@ func handle(_ line: String) {
     }
     let (text, lang, blocks) = ocr(image)
     let (r, g, b) = dominant(image)
-    guard writeThumb(image, to: request.thumb) else {
-        emit(["ok": false, "error": "cannot write thumb"]); return
-    }
-    emit(["ok": true, "ocr": text, "lang": lang as Any, "blocks": blocks,
-          "dhash": String(format: "%016llx", dhash(image)), "r": r, "g": g, "b": b])
+    // The thumbnail is a stage-B convenience; OCR, dHash and colour are what
+    // stage A exists to produce and are already computed by this point. Failing
+    // the whole response on a thumb write would throw them away and make the
+    // caller retry the photo forever — so a full disk would read as "every photo
+    // failed" rather than "the text is stored, the thumbnails are not".
+    var response: [String: Any] = [
+        "ok": true, "ocr": text, "lang": lang as Any, "blocks": blocks,
+        "dhash": String(format: "%016llx", dhash(image)), "r": r, "g": g, "b": b,
+    ]
+    if !writeThumb(image, to: request.thumb) { response["thumbError"] = "cannot write thumb" }
+    emit(response)
 }
 
 while let line = readLine(strippingNewline: true) {

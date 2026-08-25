@@ -423,10 +423,11 @@
         <p>Lit chaque photo une fois et en extrait ce qu'aucune métadonnée ne contient : le <strong>texte visible dans l'image</strong> (OCR macOS Vision), une empreinte visuelle pour repérer les quasi-doublons, et la couleur dominante. Environ <strong>une heure</strong> pour la bibliothèque entière.</p>
         <dl class="facts">
           <dt>Produit</dt><dd><code>work/mcp-content.db</code> — <span class="num">41 913</span> photos, 18 Mo. Ce fichier est <strong>persistant</strong> : <code>build-index</code> ne le supprime jamais.</dd>
+          <dt>Produit aussi</dt><dd><code>work/content-thumbs/</code> — <span class="num">41 913</span> vignettes, 1,0 Go, l'entrée de l'étape B. <strong>Non reconstruites par un relancement simple</strong> : la reprise se fonde sur les lignes de la base, pas sur les vignettes. Une vignette perdue ne revient qu'avec <code>--force</code>, c'est-à-dire l'heure complète.</dd>
           <dt>Clé</dt><dd>le <code>sha256</code> du fichier, pas son chemin. Un renommage ou un déplacement ne coûte rien, et deux fichiers identiques ne sont calculés qu'une fois.</dd>
-          <dt>Reprise</dt><dd>tuable et relançable à tout moment : il repart des <code>sha256</code> absents de la base. Les nouvelles photos ajoutées dans <code>_root/</code> sont rattrapées par un simple relancement.</dd>
+          <dt>Reprise</dt><dd>tuable et relançable à tout moment : il repart des <code>sha256</code> absents de la base. Il sort en code 1 s'il s'est arrêté avant la fin, pour qu'un script ne prenne pas une passe partielle pour un succès.</dd>
+          <dt>Ordre</dt><dd><code>build-index</code> → <code>build-content</code> → <code>build-index</code>. La liste de travail est lue dans <code>mcp-index.db</code> : une photo ajoutée dans <code>_root/</code> reste invisible tant que <code>build-index</code> n'a pas tourné, et le texte trouvé ne devient cherchable qu'au <code>build-index</code> suivant.</dd>
           <dt>Variante</dt><dd><code>npm run build-content -- --force</code> recalcule tout. Le <code>--</code> est obligatoire.</dd>
-          <dt>Ensuite</dt><dd>relancer <code>npm run build-index</code> pour que le texte trouvé devienne cherchable.</dd>
         </dl>
         <p class="section-note">Les 40 vidéos <code>.m4v</code> sont ignorées : une image extraite représente mal un clip. Elles restent trouvables par date, album, lieu et personne.</p>
       </article>
@@ -494,12 +495,13 @@
             <tr><td><code>work/*-snapshot.*</code></td><td>plan, verify, build-index</td><td>Copies cohérentes des catalogues, jetables</td></tr>
             <tr><td><code>work/mcp-index.db</code></td><td>build-index</td><td>L'index interrogé par le serveur MCP — jetable, recréé à chaque build</td></tr>
             <tr><td><code>work/mcp-content.db</code></td><td>build-content</td><td>OCR, empreintes visuelles, couleurs — <strong>à garder</strong>, une heure de calcul</td></tr>
+            <tr><td><code>work/content-thumbs/</code></td><td>build-content</td><td>41 913 vignettes pour l'étape B — <strong>à garder</strong>, 1,0 Go, non reconstruites sans <code>--force</code></td></tr>
             <tr><td><code>work/raw-decoded/</code></td><td>décodage raw</td><td>Les 766 photos raw en PNG 16 bits — <strong>à garder</strong>, 43 Go</td></tr>
             <tr><td><code>originals/</code></td><td>apply</td><td>L'arbre final : les photos et leurs sidecars</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="section-note"><strong>Deux exceptions à ne pas supprimer</strong> sous <code>work/</code> : <code>mcp-content.db</code> et <code>raw-decoded/</code>. Le reste — snapshots, index, cache de vignettes — est jetable, la commande qui en a besoin le recrée.</p>
+      <p class="section-note"><strong>Trois exceptions à ne pas supprimer</strong> sous <code>work/</code> : <code>mcp-content.db</code>, <code>content-thumbs/</code> et <code>raw-decoded/</code> — au total une heure de calcul et 44 Go qu'aucun build ne refait. Le reste — snapshots, <code>mcp-index.db</code>, <code>mcp-previews/</code> — est jetable, la commande qui en a besoin le recrée.</p>
     </section>
 
     <section id="depannage">

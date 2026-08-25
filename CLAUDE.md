@@ -186,9 +186,16 @@ no numbers.
   `NULL` by a 0.50 confidence floor, because `NLLanguageRecognizer` never says "I
   don't know" — it guesses at 18 % rather than abstain.
 
-  Also in stage A: `find_duplicates` over dHash (975 distance-0 pairs, largest
-  identical group 4 photos), and `get_image` now renders the 766 raw photos it used
-  to refuse.
+  Also in stage A: `find_duplicates` over dHash — **2 284 distance-0 pairs**, of
+  which 975 are the same bytes, so 1 309 pairs are what dHash actually adds over a
+  checksum: same framing, different file. 5 059 pairs at distance ≤ 3. And
+  `get_image` now renders the 766 raw photos it used to refuse.
+
+  Dominant colour is a **mean**, not a palette: 60.6 % of photos have
+  max(r,g,b) − min(r,g,b) < 25 and land on grey/white/black. Counts: grey 23 579,
+  orange 6 776, blue 4 532, yellow 1 558, cyan 1 499, black 1 198, red 1 022,
+  green 1 020, white 636, magenta 93. It answers "the yellow ones" for photos that
+  are genuinely dominated by one colour, and says grey for most of a photo library.
 
   **Stage B — embeddings — deliberately not started.** Its value is only knowable
   after living with stage A.
