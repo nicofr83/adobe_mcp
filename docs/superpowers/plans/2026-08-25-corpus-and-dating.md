@@ -1619,6 +1619,14 @@ describe('PROSE_PROMPT', () => {
     expect(PROSE_PROMPT.toLowerCase()).toContain('rotated');
     expect(PROSE_PROMPT.toLowerCase()).toContain('spread');
   });
+
+  it('asks for handwritten captions on pages that are otherwise all pasted images', () => {
+    // Logbook p031 is postcards and a printed map with six handwritten captions
+    // and a date. Those captions are the page's whole content — and a date
+    // beside a place name is exactly what the dating pass brackets against.
+    expect(PROSE_PROMPT.toLowerCase()).toContain('caption');
+    expect(PROSE_PROMPT).toContain('handwriting');
+  });
 });
 
 describe('parseProseReply', () => {
@@ -1692,8 +1700,16 @@ Rules:
 3. The image may be ROTATED. Read it whichever way up the writing runs.
 4. Some pages carry a ruled table of navigation data. IGNORE it here; another
    pass handles it. Transcribe only free prose.
-5. Pasted-in items — tickets, cards, printed clippings — are not the diary.
-   Ignore them unless they are annotated by hand.
+5. Pasted-in items — tickets, cards, printed clippings, postcards, maps — are
+   not the diary. Do NOT transcribe their printed text. But DO transcribe any
+   handwriting around or on them: captions naming a place or a person, a date
+   written beside a photograph, a note in a margin.
+
+   Some pages are ENTIRELY pasted images with handwritten captions and no other
+   text. Those captions are the whole content of the page and are exactly what
+   is wanted — a page reading "le 2.3.2000 / Little Jost Van Dyke / Trellis Bay
+   - Beef Island / Peter Island - Deadman's Bay" must come back with those four
+   lines, not as an empty page.
 6. If the page carries a date heading, report it as ISO (YYYY-MM-DD). Years are
    written as two digits: 99 is 1999, 02 is 2002. If there is no date heading,
    report null.

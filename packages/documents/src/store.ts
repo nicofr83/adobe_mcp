@@ -67,7 +67,8 @@ export function putPage(db: Database.Database, row: PageRow): void {
      ON CONFLICT(id) DO UPDATE SET
        ordinal = excluded.ordinal, label = excluded.label, imagePath = excluded.imagePath,
        region = excluded.region, rotation = excluded.rotation,
-       width = excluded.width, height = excluded.height`,
+       width = excluded.width, height = excluded.height,
+       startAt = excluded.startAt, endAt = excluded.endAt`,
   ).run({ ...row, label: row.label ?? null, region: row.region ?? null });
 }
 
