@@ -89,4 +89,54 @@ describe('parseTableReply', () => {
   it('throws when the reply has no columns array, rather than guessing an order', () => {
     expect(() => parseTableReply(JSON.stringify({ rows: [] }))).toThrow(/columns/u);
   });
+
+  it('does not turn an [illisible] cell into the number 0', () => {
+    // Number('') is 0 in JavaScript, not NaN — an unreadable cell must be
+    // caught explicitly, or the model's own "never guess a digit" gets undone.
+    const reply = JSON.stringify({
+      columns: ['Date', 'Baro', 'Position'],
+      rows: [{ Date: '4/12/99 0:00', Baro: '[illisible]', Position: '14.25N 41.55W' }],
+    });
+    expect(parseTableReply(reply)[0]?.baro).toBeNull();
+  });
+
+  it('reads the engine column as the hours before the slash, not hours-concatenated-with-tenths', () => {
+    // The engine column is written "hours/tenths" ("2904.1/112", "3562/897").
+    // Stripping the slash and concatenating both sides would fabricate
+    // 2904.1112, a reading that was never on the page.
+    const reply = JSON.stringify({
+      columns: ['Date', 'Moteur', 'Position'],
+      rows: [{ Date: '4/12/99 0:00', Moteur: '2904.1/112', Position: '14.25N 41.55W' }],
+    });
+    expect(parseTableReply(reply)[0]?.engine).toBe(2904.1);
+  });
+
+  it('reads a whole-number engine reading before the slash', () => {
+    const reply = JSON.stringify({
+      columns: ['Date', 'Moteur', 'Position'],
+      rows: [{ Date: '4/12/99 0:00', Moteur: '3562/897', Position: '14.25N 41.55W' }],
+    });
+    expect(parseTableReply(reply)[0]?.engine).toBe(3562);
+  });
+
+  it('still parses a clean number with no slash', () => {
+    const reply = JSON.stringify({
+      columns: ['Date', 'Baro', 'Position'],
+      rows: [{ Date: '4/12/99 0:00', Baro: '1016.1', Position: '14.25N 41.55W' }],
+    });
+    expect(parseTableReply(reply)[0]?.baro).toBe(1016.1);
+  });
+
+  it('throws on a malformed row entry, naming its index, instead of absorbing it silently or crashing formlessly', () => {
+    const reply = JSON.stringify({
+      columns: ['Date', 'Position', 'Remarques'],
+      rows: [
+        { Date: '4/12/99 0:00', Position: '14.25N 41.55W', Remarques: 'a' },
+        'not an object',
+        null,
+        42,
+      ],
+    });
+    expect(() => parseTableReply(reply)).toThrow(/row 1/u);
+  });
 });

@@ -54,9 +54,27 @@ function unfence(reply: string): string {
   return (fenced?.[1] ?? reply).trim();
 }
 
+/**
+ * Parses a numeric cell, never inventing a number from unreadable or
+ * ambiguous input.
+ *
+ * `Number('')` is `0` in JavaScript, not `NaN`, so an `[illisible]` cell —
+ * whose digits fully vanish once non-numeric characters are stripped — has
+ * to be caught explicitly. Falling through to `Number.isFinite` would turn
+ * the model's own "never guess a digit" into a fabricated reading of 0.
+ *
+ * The engine column is written `hours/tenths` in this logbook ("2904.1/112",
+ * "3562/897"); the hours are the reading that matters and the tenths are a
+ * sub-count, so a `/` splits the cell and only the part before it is parsed.
+ * Stripping the slash and concatenating both sides would fabricate a number
+ * that was never on the page (2904.1112 instead of 2904.1).
+ */
 const num = (v: string | null): number | null => {
   if (v === null) return null;
-  const n = Number(v.replace(/[^\d.-]/gu, ''));
+  const head = v.split('/')[0] ?? '';
+  const stripped = head.replace(/[^\d.-]/gu, '');
+  if (stripped.length === 0) return null;
+  const n = Number(stripped);
   return Number.isFinite(n) ? n : null;
 };
 
@@ -86,7 +104,14 @@ export function parseTableReply(reply: string): TableRow[] {
   }
 
   const out: TableRow[] = [];
-  for (const r of obj.rows as Record<string, unknown>[]) {
+  for (const [i, entry] of obj.rows.entries()) {
+    // A malformed row must be reported, never silently absorbed into an
+    // all-null row (which the ruled-blank check would then drop without a
+    // trace) nor left to crash with an unwrapped TypeError naming no index.
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      throw new Error(`reply row ${i} is not an object: ${JSON.stringify(entry)}`);
+    }
+    const r = entry as Record<string, unknown>;
     const cell = (field: keyof TableRow): string | null => {
       for (const [header, mapped] of mapping) {
         if (mapped !== field) continue;
