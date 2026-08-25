@@ -47,7 +47,19 @@ export interface LogEntryRow {
 const FULL_DATE = /^\s*(\d{1,2})[./-](\d{1,2})[./-](\d{1,4})/u;
 const DAY_MONTH = /^\s*(\d{1,2})[./-](\d{1,2})(?![./-]?\d)/u;
 const TIME = /(?:^|\s)(\d{1,2})[h:.](\d{2})\s*$/u;
-/** A cell with nothing in it but a time — no separate date token before it. */
+/**
+ * A cell with nothing in it but a time — no separate date token before it.
+ *
+ * A whole-cell `d.dd` (`4.12`, `3.00`, `9.45`) is read as a time, never as a
+ * bare day/month date, even though the digits alone are ambiguous. That rests
+ * on what the transcribed pages actually show: every dot-separated DATE
+ * carries a year (`11.8.98`, `23.2.00`); the only bare day/month ever seen has
+ * no dot in it (`4/12`, slash-separated). So here, dot means time. The price
+ * of that rule is that a bare dot-separated day/month with no year — should
+ * one turn up on a page not yet transcribed — would be misread as a time
+ * instead of a date. Re-open this the day such a cell is found; until then
+ * the corpus gives no other reading to prefer.
+ */
 const WHOLE_TIME = /^\d{1,2}[h:.]\d{2}$/u;
 
 /**
@@ -148,6 +160,13 @@ export function pageYear(rows: readonly TableRow[]): number | null {
 
 const ILLEGIBLE = /\[illisible/u;
 
+/** A cell that carries nothing to read: absent, pure whitespace, or a lone `-`. */
+function isBlank(cell: string | null): boolean {
+  if (cell === null) return true;
+  const trimmed = cell.trim();
+  return trimmed === '' || trimmed === '-';
+}
+
 function rate(...cells: (string | null)[]): 'transcribed' | 'uncertain' {
   return cells.some((c) => c !== null && ILLEGIBLE.test(c)) ? 'uncertain' : 'transcribed';
 }
@@ -166,12 +185,14 @@ export function toLogEntry(
   seq: number,
   context: DateContext = { lastDate: null, year: null },
 ): LogEntryRow | null {
-  // A ruled blank carries nothing that could anchor it in time or space — the
-  // same test table.ts's parseTableReply uses to drop such rows. It has to be
-  // repeated here rather than trusted upstream: without it, a row with nothing
-  // in it still inherits `context.lastDate` below and manufactures an entry
-  // that was never on the page.
-  if (row.date === null && row.position === null && row.remark === null) return null;
+  // A ruled blank carries nothing that could anchor it in time or space. This
+  // check is independent of table.ts's own blank-cell handling, not merely a
+  // repeat of it: without it, a row with nothing in it still inherits
+  // `context.lastDate` below and manufactures an entry that was never on the
+  // page. So `isBlank` treats an empty string, pure whitespace and a lone `-`
+  // as blank on its own terms — the same values parseTableReply's cell()
+  // normalises to null upstream — rather than assuming that normalisation ran.
+  if (isBlank(row.date) && isBlank(row.position) && isBlank(row.remark)) return null;
 
   // The time may live in the Date cell (`4/12 0.00`) or in its own column
   // (`8h00`, page 52). Try the Date cell first, fall back to the time column.

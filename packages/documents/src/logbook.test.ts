@@ -79,6 +79,15 @@ describe('parseLogDate', () => {
     expect(parseLogDate('3.05', ctx)).toEqual({ date: '2000-03-01', time: '03:05' });
   });
 
+  it('reads a bare dot-separated day/month as a time, never a date, because no dot date on these pages lacks a year', () => {
+    // `4.12` looks exactly like a day/month, but every dot-separated DATE
+    // observed in this corpus carries a year (`11.8.98`, `23.2.00`), and the
+    // only bare day/month observed is slash-separated (`4/12`). See the
+    // comment above WHOLE_TIME for the rule this reading rests on.
+    expect(parseLogDate('4.12', { lastDate: '1999-12-04', year: 1999 }))
+      .toEqual({ date: '1999-12-04', time: '04:12' });
+  });
+
   it('keeps the date, not just the time, when a time trails a day/month token in the same cell', () => {
     // The whole-cell time check above must not swallow these: here the time
     // sits after a separate date token, so the cell as a whole is longer than
@@ -91,6 +100,17 @@ describe('parseLogDate', () => {
 
   it('reads a day/month cell with no time and no year established from context', () => {
     expect(parseLogDate('4/12', { lastDate: null, year: 1999 }))
+      .toEqual({ date: '1999-12-04', time: null });
+  });
+
+  it('rejects an out-of-range month reached through a slash or dash bare day/month, not just the dotted route', () => {
+    // WHOLE_TIME only matches h/:/. separators, so `5/13` and `5-13` reach the
+    // month-range guard directly instead of being intercepted as a time first.
+    // Confirmed by mutation: dropping `month <= 12` from that guard turns
+    // exactly this test red while the rest of the suite stays green.
+    expect(parseLogDate('5/13', { lastDate: '1999-12-04', year: 1999 }))
+      .toEqual({ date: '1999-12-04', time: null });
+    expect(parseLogDate('5-13', { lastDate: '1999-12-04', year: 1999 }))
       .toEqual({ date: '1999-12-04', time: null });
   });
 });
@@ -194,6 +214,20 @@ describe('toLogEntry', () => {
 
   it('returns null for a row with no date at all', () => {
     expect(toLogEntry({ ...EMPTY, remark: 'x' }, 'logbook/p024', 1)).toBeNull();
+  });
+
+  it('treats a cell of pure whitespace or a lone dash as blank, not as content to anchor an entry on', () => {
+    // parseTableReply's cell() already normalises '', whitespace, '-' and '"'
+    // to null, so these never reach toLogEntry through the real pipeline
+    // today — but the guard above claims independence from that upstream
+    // normalisation, and must actually hold if called directly. A context
+    // with no lastDate would pass either way, because parseLogDate itself
+    // returns null with nothing to inherit; the real exposure needs a date
+    // already established, the same shape a mid-page row sees.
+    const ctx = { lastDate: '1999-12-04', year: 1999 };
+    expect(toLogEntry({ ...EMPTY, date: '   ' }, 'logbook/p024', 1, ctx)).toBeNull();
+    expect(toLogEntry({ ...EMPTY, date: '-' }, 'logbook/p024', 1, ctx)).toBeNull();
+    expect(toLogEntry({ ...EMPTY, position: '-', remark: '  ' }, 'logbook/p024', 1, ctx)).toBeNull();
   });
 });
 
