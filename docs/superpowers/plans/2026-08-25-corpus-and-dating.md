@@ -2051,7 +2051,7 @@ thing the prompt forbids, and the parser does not undo it."
 
 **Interfaces:**
 - Consumes: `parsePositionPair` (Task 5), `TableRow` (Task 9), `openDocumentStore` (Task 2).
-- Produces: `parseLogDate(raw: string): { date: string; time: string | null } | null`, `toLogEntry(row: TableRow, pageId: string, seq: number): LogEntryRow | null`, `putLogEntry(db, row)`, `refreshPageSpan(db, pageId): void`
+- Produces: `parseLogDate(raw, context?)`, `expandYear(raw)`, `pageYear(rows)`, `toLogEntry(row, pageId, seq, context?)`, `toLogEntries(rows, pageId): LogEntryRow[]`, `putLogEntry(db, row)`, `refreshPageSpan(db, pageId): void`, `DateContext`
 
 - [ ] **Step 1: Add the table to the schema**
 
@@ -2103,7 +2103,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDocumentStore, putDocument, putPage } from './store.ts';
-import { parseLogDate, putLogEntry, refreshPageSpan, toLogEntry } from './logbook.ts';
+import {
+  pageYear, parseLogDate, putLogEntry, refreshPageSpan, toLogEntries, toLogEntry,
+} from './logbook.ts';
 import type { TableRow } from './table.ts';
 
 const EMPTY: TableRow = {
@@ -2111,28 +2113,109 @@ const EMPTY: TableRow = {
   baro: null, engine: null, position: null, remark: null,
 };
 
+const NO_CONTEXT = { lastDate: null, year: null };
+
 describe('parseLogDate', () => {
-  it('reads the slash form with a time', () => {
-    expect(parseLogDate('4/12/99 0:00')).toEqual({ date: '1999-12-04', time: '00:00' });
+  // Every literal here was read off a real logbook page. The Date column is not
+  // one format; assuming it is empties the table.
+  it('reads the separators the pages actually use', () => {
+    expect(parseLogDate('11.8.98', NO_CONTEXT)).toEqual({ date: '1998-08-11', time: null });
+    expect(parseLogDate('20-11-98', NO_CONTEXT)).toEqual({ date: '1998-11-20', time: null });
+    expect(parseLogDate('3/2/00', NO_CONTEXT)).toEqual({ date: '2000-02-03', time: null });
+    expect(parseLogDate('21/2/2000', NO_CONTEXT)).toEqual({ date: '2000-02-21', time: null });
   });
 
-  it('reads the dotted form without a time', () => {
-    expect(parseLogDate('11.8.98')).toEqual({ date: '1998-08-11', time: null });
+  it('reads a time written in the same cell, dotted or colonned or with an h', () => {
+    expect(parseLogDate('4/12/99 0.00', NO_CONTEXT)).toEqual({ date: '1999-12-04', time: '00:00' });
+    expect(parseLogDate('20-11-98 15h00', NO_CONTEXT)).toEqual({ date: '1998-11-20', time: '15:00' });
+    expect(parseLogDate('3.3.2000 13:30', NO_CONTEXT)).toEqual({ date: '2000-03-03', time: '13:30' });
   });
 
-  it('reads the dashed form', () => {
-    expect(parseLogDate('20-11-98 15h00')).toEqual({ date: '1998-11-20', time: '15:00' });
+  it('expands a written year into the voyage, which ran 1998-2002', () => {
+    expect(parseLogDate('4/12/99', NO_CONTEXT)?.date).toBe('1999-12-04');
+    expect(parseLogDate('4/12/02', NO_CONTEXT)?.date).toBe('2002-12-04');
+    // Page 52 writes 2 June 2002 as `2-6-2`. A single digit is still a year.
+    expect(parseLogDate('2-6-2', NO_CONTEXT)?.date).toBe('2002-06-02');
   });
 
-  it('expands two-digit years into the voyage, not into the 2090s', () => {
-    // The logbook runs 1998-2003. A bare 99 is 1999.
-    expect(parseLogDate('4/12/99')?.date).toBe('1999-12-04');
-    expect(parseLogDate('4/12/02')?.date).toBe('2002-12-04');
+  it('takes the year from the page when the cell gives only a day and a month', () => {
+    // Page 24 writes `4/12` under a heading that establishes the year.
+    expect(parseLogDate('4/12 0.00', { lastDate: null, year: 1999 }))
+      .toEqual({ date: '1999-12-04', time: '00:00' });
+    expect(parseLogDate('1/3 13.00', { lastDate: null, year: 2000 }))
+      .toEqual({ date: '2000-03-01', time: '13:00' });
   });
 
-  it('returns null for a time-only cell, which continues the day above', () => {
-    expect(parseLogDate('17:02')).toBeNull();
-    expect(parseLogDate('')).toBeNull();
+  it('inherits the day above for a time-only cell', () => {
+    // THE common case: the date is written once per day and every row below it
+    // carries only a time. Page 24 has 26 fixes and 2 fully-dated cells.
+    expect(parseLogDate('3.00', { lastDate: '1999-12-04', year: 1999 }))
+      .toEqual({ date: '1999-12-04', time: '03:00' });
+    expect(parseLogDate('16:00', { lastDate: '1999-12-04', year: 1999 }))
+      .toEqual({ date: '1999-12-04', time: '16:00' });
+    expect(parseLogDate('8h30', { lastDate: '2002-05-30', year: 2002 }))
+      .toEqual({ date: '2002-05-30', time: '08:30' });
+  });
+
+  it('returns null only when nothing has been established yet', () => {
+    expect(parseLogDate('17:02', NO_CONTEXT)).toBeNull();
+    expect(parseLogDate('', NO_CONTEXT)).toBeNull();
+  });
+
+  it('rejects an impossible hour rather than storing it', () => {
+    expect(parseLogDate('25:00', { lastDate: '1999-12-04', year: 1999 }))
+      .toEqual({ date: '1999-12-04', time: null });
+  });
+});
+
+describe('pageYear', () => {
+  const row = (date: string | null): TableRow => ({ ...EMPTY, date });
+
+  it('finds the year from the first fully-dated row', () => {
+    expect(pageYear([row('4/12'), row('5/12/99'), row('6/12')])).toBe(1999);
+  });
+
+  it('returns null when no row on the page carries a year', () => {
+    expect(pageYear([row('4/12'), row('3.00')])).toBeNull();
+  });
+});
+
+describe('toLogEntries', () => {
+  it('carries the date forward across a real page shape', () => {
+    // Page 24 in miniature: one dated row, then bare times, then the next day.
+    const rows: TableRow[] = [
+      { ...EMPTY, date: '4/12/99 0.00', position: '14.25N 41.55W' },
+      { ...EMPTY, date: '3.00', position: '14.28N 42.11W' },
+      { ...EMPTY, date: '9.45', position: '14.33N 42.48.9W' },
+      { ...EMPTY, date: '5/12 3.15', position: '14.54N 44.33W' },
+      { ...EMPTY, date: '6:00', position: '14.57N 44.50W' },
+    ];
+    const entries = toLogEntries(rows, 'logbook/p024');
+    expect(entries.map((e) => `${e.date} ${e.time}`)).toEqual([
+      '1999-12-04 00:00', '1999-12-04 03:00', '1999-12-04 09:45',
+      '1999-12-05 03:15', '1999-12-05 06:00',
+    ]);
+  });
+
+  it('numbers entries by their row position, so a dropped row leaves no gap in meaning', () => {
+    const rows: TableRow[] = [
+      { ...EMPTY, date: '4/12/99 0.00', position: '14.25N 41.55W' },
+      { ...EMPTY },
+      { ...EMPTY, date: '3.00', position: '14.28N 42.11W' },
+    ];
+    const entries = toLogEntries(rows, 'logbook/p024');
+    expect(entries).toHaveLength(2);
+    expect(entries.map((e) => e.seq)).toEqual([1, 3]);
+  });
+
+  it('drops leading rows that establish nothing, without poisoning what follows', () => {
+    const rows: TableRow[] = [
+      { ...EMPTY, date: '3.00', remark: 'avant toute date' },
+      { ...EMPTY, date: '4/12/99 6.00', position: '14.25N 41.55W' },
+      { ...EMPTY, date: '9.45', position: '14.28N 42.11W' },
+    ];
+    const entries = toLogEntries(rows, 'logbook/p024');
+    expect(entries.map((e) => e.date)).toEqual(['1999-12-04', '1999-12-04']);
   });
 });
 
@@ -2249,24 +2332,107 @@ export interface LogEntryRow {
   readonly remarkConfidence: 'transcribed' | 'reviewed' | 'uncertain';
 }
 
-const DATE = /(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})(?:\s+(\d{1,2})[h:](\d{2}))?/u;
+/**
+ * The Date column, as it is actually written — which is not one format.
+ *
+ * Observed by reading real pages, 2026-08-25:
+ *
+ *   p007  11.8.98 · 20-11-98 · 10-1-99          day, month, two-digit year
+ *   p030  3/2/00 · 21/2/2000 · 23.2.00          any of . / - as separator, 2 or 4 digit year
+ *   p024  4/12 0.00 · then 3.00 · 9.45 · 6:00   day/month with NO year, then TIME ONLY
+ *   p052  8h00 · 18h30                          time only; the date sits in another column
+ *
+ * Two things follow, and getting either wrong empties the table.
+ *
+ * **The year is often absent.** A cell reading `4/12` is the 4th of December of
+ * whatever year that page is in. The year comes from a fully-dated row elsewhere
+ * on the same page.
+ *
+ * **The date is written once per day.** Every row after it carries only a time
+ * and inherits the day above. This is the opposite of the transcription rule,
+ * and deliberately so: the MODEL must never fill a blank cell, because it cannot
+ * know what belongs there; the PARSER carries the last seen date forward,
+ * because on paper that is what the blank means. One is a guess, the other is
+ * the convention of the document.
+ */
+const FULL_DATE = /^\s*(\d{1,2})[./-](\d{1,2})[./-](\d{1,4})/u;
+const DAY_MONTH = /^\s*(\d{1,2})[./-](\d{1,2})(?![./-]?\d)/u;
+const TIME = /(?:^|\s)(\d{1,2})[h:.](\d{2})\s*$/u;
 
-/** The voyage runs 1998-2003, so a bare 99 is 1999 and a bare 02 is 2002. */
-function expandYear(raw: string): number {
+/**
+ * Expands a written year into the voyage, which ran 1998 to 2002.
+ *
+ * `98` and `99` are 1900s; `00`, `01`, `02` are 2000s. Single digits appear too
+ * — page 52 writes `2-6-2` for 2 June 2002 — so a bare `2` is 2002, not 2002 BC
+ * and not 1902.
+ */
+export function expandYear(raw: string): number {
   const n = Number(raw);
   if (raw.length === 4) return n;
   return n >= 90 ? 1900 + n : 2000 + n;
 }
 
-export function parseLogDate(raw: string): { date: string; time: string | null } | null {
-  const m = DATE.exec(raw.trim());
+/** A time cell: `0.00`, `3.15`, `16:00`, `8h00`. */
+function parseTime(raw: string): string | null {
+  const m = TIME.exec(raw.trim());
   if (m === null) return null;
-  const [, d, mo, y, h, mi] = m;
-  const year = expandYear(y as string);
-  const date =
-    `${year}-${String(Number(mo)).padStart(2, '0')}-${String(Number(d)).padStart(2, '0')}`;
-  const time = h === undefined ? null : `${String(Number(h)).padStart(2, '0')}:${mi as string}`;
-  return { date, time };
+  const h = Number(m[1]);
+  if (h > 23) return null;
+  return `${String(h).padStart(2, '0')}:${m[2] as string}`;
+}
+
+export interface DateContext {
+  /** The last full date resolved on this page, ISO. Carried into bare-time rows. */
+  readonly lastDate: string | null;
+  /** The year to use when a cell gives only a day and a month. */
+  readonly year: number | null;
+}
+
+/**
+ * Reads one Date cell against what the page has already established.
+ *
+ * Returns null only when the cell yields neither a date nor a time AND no date
+ * has been established — that is a genuinely empty row, not an inherited one.
+ */
+export function parseLogDate(
+  raw: string,
+  context: DateContext = { lastDate: null, year: null },
+): { date: string; time: string | null } | null {
+  const text = raw.trim();
+  const time = parseTime(text);
+
+  const full = FULL_DATE.exec(text);
+  if (full !== null) {
+    const year = expandYear(full[3] as string);
+    const date = `${year}-${String(Number(full[2])).padStart(2, '0')}-${String(Number(full[1])).padStart(2, '0')}`;
+    return { date, time };
+  }
+
+  const dayMonth = DAY_MONTH.exec(text);
+  if (dayMonth !== null && context.year !== null) {
+    const date = `${context.year}-${String(Number(dayMonth[2])).padStart(2, '0')}-${String(Number(dayMonth[1])).padStart(2, '0')}`;
+    return { date, time };
+  }
+
+  // Nothing but a time, or a day/month with no year to place it in: inherit.
+  if (context.lastDate !== null) return { date: context.lastDate, time };
+  return null;
+}
+
+/**
+ * The year this page is in, from any fully-dated row on it.
+ *
+ * A page covers days, occasionally weeks — never two years in practice, and if
+ * it ever did, the fully-dated row nearest each bare `4/12` would be the honest
+ * source. Taking the first is enough and is what the pages show.
+ */
+export function pageYear(rows: readonly TableRow[]): number | null {
+  for (const row of rows) {
+    if (row.date === null) continue;
+    const full = FULL_DATE.exec(row.date.trim());
+    if (full !== null) return expandYear(full[3] as string);
+  }
+  return null;
 }
 
 const ILLEGIBLE = /\[illisible/u;
@@ -2283,8 +2449,15 @@ function rate(...cells: (string | null)[]): 'transcribed' | 'uncertain' {
  * not be read equally well, and a single figure would either understate the
  * dates the dating depends on or overstate the prose beside them.
  */
-export function toLogEntry(row: TableRow, pageId: string, seq: number): LogEntryRow | null {
-  const parsed = row.date === null ? null : parseLogDate(row.date);
+export function toLogEntry(
+  row: TableRow,
+  pageId: string,
+  seq: number,
+  context: DateContext = { lastDate: null, year: null },
+): LogEntryRow | null {
+  // The time may live in the Date cell (`4/12 0.00`) or in its own column
+  // (`8h00`, page 52). Try the Date cell first, fall back to the time column.
+  const parsed = parseLogDate(row.date ?? row.time ?? '', context);
   if (parsed === null) return null;
 
   const position = row.position === null ? null : parsePositionPair(row.position);
@@ -2294,7 +2467,7 @@ export function toLogEntry(row: TableRow, pageId: string, seq: number): LogEntry
     pageId,
     seq,
     date: parsed.date,
-    time: parsed.time ?? (row.time === null ? null : row.time),
+    time: parsed.time ?? (row.time === null ? null : parseTime(row.time)),
     latitude: position?.lat ?? null,
     longitude: position?.lon ?? null,
     rawPosition: isCoordinate ? row.position : null,
@@ -2307,6 +2480,27 @@ export function toLogEntry(row: TableRow, pageId: string, seq: number): LogEntry
     fixConfidence: rate(row.date, row.position),
     remarkConfidence: rate(row.remark),
   };
+}
+
+/**
+ * One page's rows, in order, carrying the date forward.
+ *
+ * This is the entry point Task 11 uses. A single-row `toLogEntry` cannot do the
+ * job: on a real page the date is written once and every row below it holds only
+ * a time, so a row-at-a-time parser drops most of the logbook. Page 24 has 26
+ * fixes and 2 fully-dated cells.
+ */
+export function toLogEntries(rows: readonly TableRow[], pageId: string): LogEntryRow[] {
+  const year = pageYear(rows);
+  const out: LogEntryRow[] = [];
+  let lastDate: string | null = null;
+  rows.forEach((row, i) => {
+    const entry = toLogEntry(row, pageId, i + 1, { lastDate, year });
+    if (entry === null) return;
+    lastDate = entry.date;
+    out.push(entry);
+  });
+  return out;
 }
 
 export function putLogEntry(db: Database.Database, row: LogEntryRow): void {
@@ -2555,7 +2749,7 @@ Expected: FAIL — `Cannot find module './transcribe.ts'`.
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { checkRun, type Flag } from './plausibility.ts';
-import { putLogEntry, refreshPageSpan, toLogEntry } from './logbook.ts';
+import { putLogEntry, refreshPageSpan, toLogEntries } from './logbook.ts';
 import { PROSE_PROMPT, parseProseReply } from './prose.ts';
 import { putPassage } from './store.ts';
 import { TABLE_PROMPT, parseTableReply } from './table.ts';
@@ -2671,9 +2865,10 @@ function storeProse(db: Database.Database, page: PendingPage, reply: string): Pa
 
 function storeTable(db: Database.Database, page: PendingPage, reply: string): PageOutcome {
   const rows = parseTableReply(reply);
-  const entries = rows
-    .map((r, i) => toLogEntry(r, page.id, i + 1))
-    .filter((e): e is NonNullable<typeof e> => e !== null);
+  // toLogEntries, not a row-by-row map: the date is written once per day and
+  // every row below it carries only a time, so it must be carried forward across
+  // the page. Page 24 has 26 fixes and 2 fully-dated cells.
+  const entries = toLogEntries(rows, page.id);
 
   const run = db.transaction(() => {
     for (const e of entries) putLogEntry(db, e);
