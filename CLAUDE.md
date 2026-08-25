@@ -14,14 +14,19 @@ Docs and code are written in English. Conversation is French.
 
 ```
 CLAUDE.md            this file — project context, kept current
-mcp_spec.md          MCP server specification (ON HOLD)
-phase_1/
-  specif.md          Phase 1 specification
-  extractor/         Phase 1 tooling (TypeScript)
-mcp/                 MCP server code ONLY — no .md files in this directory
+mcp_spec.md          MCP server specification
+content_index_spec.md  visual content layer specification
+packages/
+  photo-index/       phases 2-3 — the photo index and its MCP server
+  documents/         phase 4 — the written record
+  dating/            phase 4 — dates and positions for undated photos
+extractor/           phase 1 tooling (TypeScript), feature-complete
+data/annotations/    hand-authored facts, JSONL, the one irreplaceable directory
+docs/                specs, plans, scans (gitignored), page images (gitignored)
 ```
 
-`mcp/` holds nothing but code. Any MCP documentation goes in `mcp_spec.md`.
+Packages hold code only. Documentation lives in `docs/` and in the `*_spec.md`
+files at the root.
 
 ## Verified environment
 

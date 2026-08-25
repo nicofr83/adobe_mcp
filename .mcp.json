@@ -2,9 +2,9 @@
   "mcpServers": {
     "adobe-lightroom": {
       "type": "stdio",
-      "command": "/Users/nico/projects/adobe_mcp/mcp/node_modules/.bin/tsx",
+      "command": "/Users/nico/projects/adobe_mcp/packages/photo-index/node_modules/.bin/tsx",
       "args": [
-        "/Users/nico/projects/adobe_mcp/mcp/src/index.ts"
+        "/Users/nico/projects/adobe_mcp/packages/photo-index/src/index.ts"
       ],
       "env": {}
     }
