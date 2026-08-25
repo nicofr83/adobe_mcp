@@ -22,7 +22,7 @@
 - **Read the logbook table's header row on every page.** Column order changes between pages: page 7 is `Date | Cap | Vent | Loc | Baro | …`, page 24 is `Date | Vent | Cap | Baro | Loc | …`.
 - **Plausibility ceiling is 15 knots.** A fix requiring more is flagged for a human, never auto-corrected.
 - **Discard the PDF text layer.** Both scans carry scanner OCR that is noise on cursive (`Hercredi Aott 39`). Use the page images only.
-- Corpus size: **under 150 pages**. No batching, no rate-limit machinery, no resume-by-chunk. Resume is per page.
+- Corpus size: **155 pages** — 52 logbook, 103 *Ma vie*, measured. No batching, no rate-limit machinery, no resume-by-chunk. Resume is per page.
 - Page images render through an explicit `CGContext`, never `NSImage.lockFocus()` (screen backing scale doubles the output).
 - **Requires `ANTHROPIC_API_KEY`** in the environment for Task 7 onward. Tasks 1-6 need no network.
 
@@ -557,7 +557,7 @@ afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
 const MANIFEST = {
   document: 'journal-de-bord',
-  source: 'FunFun-j de bord - 24 premieres pages.pdf',
+  source: 'FunFun-j de bord.pdf',
   pages: [
     { page: 1, file: 'journal-de-bord/p001.jpg', width: 830, height: 1300, rotation: 0, boxWidthPt: 156, boxHeightPt: 241 },
     { page: 2, file: 'journal-de-bord/p002.jpg', width: 774, height: 1267, rotation: 0, boxWidthPt: 612, boxHeightPt: 1008 },
@@ -701,7 +701,7 @@ import { sha256File } from './hash.ts';
 const SCANNED = [
   {
     id: 'logbook', slug: 'journal-de-bord', title: 'Journal du bord',
-    pdf: 'journal de bord/FunFun-j de bord - 24 premieres pages.pdf',
+    pdf: 'journal de bord/FunFun-j de bord.pdf',
   },
   {
     id: 'ma-vie', slug: 'ma-vie', title: 'Ma vie',
@@ -758,8 +758,8 @@ cd packages/documents && npm run extract-pages
 Expected:
 
 ```
-logbook: 24 pages
-ma-vie: 15 pages
+logbook: 52 pages
+ma-vie: 103 pages
 ```
 
 Then confirm the rows landed:
@@ -769,7 +769,7 @@ sqlite3 "/Volumes/OWC Envoy Ultra/Pictures/lightroom/work/documents.db" \
   "SELECT documentId, COUNT(*), MIN(width), MAX(width) FROM pages GROUP BY 1;"
 ```
 
-Expected: `logbook|24|720|874` and `ma-vie|15|762|886`.
+Expected: `logbook|52|...` and `ma-vie|103|...`, widths in the 660-1100 px range.
 
 - [ ] **Step 7: Commit**
 

@@ -55,8 +55,8 @@ Five, in three shapes. All measured, not assumed.
 
 | Source | Shape | Volume | State |
 |---|---|---|---|
-| Ship's logbook | handwritten, prose **+ a ruled table**, pasted photos and ephemera | 24 pages sampled | scanned, `docs/journal de bord/` |
-| *Ma vie*, Ghislaine | handwritten, linear prose, dated headings | 15 pages sampled | scanned, `docs/ma vie/` |
+| Ship's logbook | handwritten, prose **+ a ruled table**, pasted photos and ephemera | **52 pages**, 8 Jul 1998 - Jun 2002 | scanned, `docs/journal de bord/` |
+| *Ma vie*, Ghislaine | handwritten, linear prose, dated headings | **103 pages** | scanned, `docs/ma vie/` |
 | Word narratives | typed, `.doc` (Word 9.0, 2000-2001) | 5 files, ~10 400 words | on disk |
 | cuvillier.net | FrontPage HTML | 93 `.htm`, 314 MB | on disk, `docs/web_site/` |
 | Photo index | SQLite | 42 913 photos | built, `work/mcp-index.db` |
@@ -591,5 +591,9 @@ Answered since the first draft:
   about the period the ruled table below covers. Re-scanning the coordinate pages
   alone would break that. And the test above shows the resolution is sufficient —
   26 fixes read cleanly off page 24 and all 26 pass the plausibility check.
-- **Under 150 pages in total**, confirmed. Every decision resting on "small
-  enough to transcribe in one go and review by hand" holds.
+- **155 pages in total** — 52 logbook, 103 *Ma vie* — measured on the full
+  scans delivered 2026-08-25, against an estimate of "under 150". Every decision
+  resting on "small enough to transcribe in one go and review by hand" holds.
+- The logbook's coverage is now known exactly: **8 July 1998 to June 2002**, its
+  last page recording the sale of the boat at Fort Lauderdale. That is precisely
+  the span of the 1 601 photographs above, so every undated one falls inside it.
