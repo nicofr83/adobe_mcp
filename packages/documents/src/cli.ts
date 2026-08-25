@@ -5,6 +5,7 @@ import { ingestHtml } from './html.ts';
 import { ingestPages } from './pdf.ts';
 import { openDocumentStore, putDocument } from './store.ts';
 import { sha256File } from './hash.ts';
+import { pendingPages, transcribeOne, type Mode } from './transcribe.ts';
 
 /** The scanned documents, and where their images landed. */
 const SCANNED = [
@@ -65,10 +66,55 @@ function ingestWeb(): void {
   }
 }
 
+async function runTranscribe(mode: Mode): Promise<void> {
+  const config = loadConfig();
+  const db = openDocumentStore(paths.documentsDb(config));
+  const imagesRoot = paths.pageImages(config);
+  const force = process.argv.includes('--force');
+  const only = process.argv.indexOf('--page');
+  try {
+    let pages = pendingPages(db, mode, force);
+    if (only !== -1) {
+      const wanted = process.argv[only + 1];
+      pages = pages.filter((p) => p.id.endsWith(`p${String(wanted).padStart(3, '0')}`));
+    }
+    process.stdout.write(`${pages.length} pages to ${mode}\n`);
+
+    let stored = 0, failed = 0;
+    const allFlags: string[] = [];
+    for (const page of pages) {
+      const out = await transcribeOne(db, page, { mode, imagesRoot });
+      stored += out.stored;
+      if (out.error !== undefined) {
+        failed += 1;
+        process.stdout.write(`  ${page.id}: FAILED ${out.error}\n`);
+        continue;
+      }
+      const gaps = out.illegible > 0 ? `, ${out.illegible} illegible` : '';
+      process.stdout.write(`  ${page.id}: ${out.stored} stored${gaps}\n`);
+      for (const f of out.flags) {
+        allFlags.push(`${f.fromId} -> ${f.toId}: ${f.km.toFixed(0)} km in ${f.hours.toFixed(1)} h = ${f.knots.toFixed(1)} kn`);
+      }
+    }
+    process.stdout.write(`\n${stored} rows stored, ${failed} pages failed\n`);
+    if (allFlags.length > 0) {
+      // These need a person: the same signal comes from a misread digit, a
+      // skipped row and a misread time, and only a reader of the page can tell.
+      process.stdout.write(`\n${allFlags.length} fixes need checking against the page:\n`);
+      for (const f of allFlags) process.stdout.write(`  ${f}\n`);
+    }
+    if (failed > 0) process.exitCode = 1;
+  } finally {
+    db.close();
+  }
+}
+
 const command = process.argv[2];
 if (command === 'extract-pages') extractPages();
 else if (command === 'ingest-web') ingestWeb();
+else if (command === 'transcribe') await runTranscribe('prose');
+else if (command === 'parse-log') await runTranscribe('table');
 else {
-  process.stderr.write('usage: cli.ts extract-pages | ingest-web\n');
+  process.stderr.write('usage: cli.ts extract-pages | ingest-web | transcribe | parse-log\n');
   process.exitCode = 1;
 }
