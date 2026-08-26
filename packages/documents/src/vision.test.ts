@@ -37,6 +37,28 @@ describe('transcribePage', () => {
     });
   });
 
+  it('asks for enough tokens that thinking cannot swallow the whole reply', async () => {
+    // Measured on logbook p024: a table page spends ~10 k tokens thinking before
+    // it writes a character. At 8 192 the response was truncated inside the
+    // thinking block, so the model returned no text block at all and the parser
+    // saw an empty string.
+    const { client, seen } = stub('{}');
+    await transcribePage(img, 'x', { client });
+    expect(seen[0]).toMatchObject({ maxTokens: 16000 });
+  });
+
+  it('passes an effort level through, so a mode can buy less thinking', async () => {
+    const { client, seen } = stub('{}');
+    await transcribePage(img, 'x', { client, effort: 'medium' });
+    expect(seen[0]).toMatchObject({ effort: 'medium' });
+  });
+
+  it('sends no effort when none is asked for, leaving the model at its default', async () => {
+    const { client, seen } = stub('{}');
+    await transcribePage(img, 'x', { client });
+    expect(seen[0]).not.toHaveProperty('effort');
+  });
+
   it('fails loudly on a missing file rather than sending an empty image', async () => {
     const { client } = stub('');
     await expect(transcribePage(path.join(dir, 'nope.jpg'), 'x', { client }))

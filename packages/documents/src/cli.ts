@@ -6,6 +6,7 @@ import { ingestPages } from './pdf.ts';
 import { openDocumentStore, putDocument } from './store.ts';
 import { sha256File } from './hash.ts';
 import { pendingPages, transcribeOne, type Mode } from './transcribe.ts';
+import type { Effort } from './vision.ts';
 
 /** The scanned documents, and where their images landed. */
 const SCANNED = [
@@ -72,18 +73,27 @@ async function runTranscribe(mode: Mode): Promise<void> {
   const imagesRoot = paths.pageImages(config);
   const force = process.argv.includes('--force');
   const only = process.argv.indexOf('--page');
+  const doc = process.argv.indexOf('--doc');
+  const documentId = doc === -1 ? undefined : process.argv[doc + 1];
+  const eff = process.argv.indexOf('--effort');
+  const effort = eff === -1 ? undefined : process.argv[eff + 1] as Effort;
   try {
-    let pages = pendingPages(db, mode, force);
+    let pages = pendingPages(db, mode, force, documentId);
     if (only !== -1) {
+      // A suffix match, so `--page 24` needs `--doc` to be unambiguous: both
+      // documents have a page 24.
       const wanted = process.argv[only + 1];
       pages = pages.filter((p) => p.id.endsWith(`p${String(wanted).padStart(3, '0')}`));
     }
-    process.stdout.write(`${pages.length} pages to ${mode}\n`);
+    const scope = documentId === undefined ? '' : ` of ${documentId}`;
+    process.stdout.write(`${pages.length} pages${scope} to ${mode}\n`);
 
     let stored = 0, failed = 0;
     const allFlags: string[] = [];
     for (const page of pages) {
-      const out = await transcribeOne(db, page, { mode, imagesRoot });
+      const out = await transcribeOne(db, page, {
+        mode, imagesRoot, ...(effort === undefined ? {} : { effort }),
+      });
       stored += out.stored;
       if (out.error !== undefined) {
         failed += 1;
@@ -115,6 +125,7 @@ else if (command === 'ingest-web') ingestWeb();
 else if (command === 'transcribe') await runTranscribe('prose');
 else if (command === 'parse-log') await runTranscribe('table');
 else {
-  process.stderr.write('usage: cli.ts extract-pages | ingest-web | transcribe | parse-log\n');
+  process.stderr.write('usage: cli.ts extract-pages | ingest-web | transcribe | parse-log\n' +
+    '  transcribe | parse-log [--doc <id>] [--page <n>] [--effort <level>] [--force]\n');
   process.exitCode = 1;
 }

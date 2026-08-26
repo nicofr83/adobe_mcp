@@ -10,11 +10,20 @@ let dir: string;
 let db: ReturnType<typeof openDocumentStore>;
 let imagesRoot: string;
 
-const seedPage = (id: string, ordinal: number): void => {
-  const rel = `d/${id.split('/')[1] as string}.jpg`;
+const seedPage = (id: string, ordinal: number, documentId = 'logbook'): void => {
+  const rel = `d/${id.replace('/', '-')}.jpg`;
   fs.mkdirSync(path.join(imagesRoot, 'd'), { recursive: true });
   fs.writeFileSync(path.join(imagesRoot, rel), Buffer.from([0xff, 0xd8, 0xff]));
-  putPage(db, { id, documentId: 'logbook', ordinal, imagePath: rel, width: 792, height: 1304, rotation: 0 });
+  putPage(db, { id, documentId, ordinal, imagePath: rel, width: 792, height: 1304, rotation: 0 });
+};
+
+/** A second document, so a filter has something to exclude. */
+const seedOtherDocument = (): void => {
+  putDocument(db, {
+    id: 'ma-vie', kind: 'handwritten', title: 'y', author: null,
+    sourcePath: 'y.pdf', pageCount: 1, sha256: 'b',
+  });
+  seedPage('ma-vie/p001', 1, 'ma-vie');
 };
 
 beforeEach(() => {
@@ -31,6 +40,39 @@ beforeEach(() => {
 afterEach(() => { db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 const client = (reply: string): VisionClient => ({ send: async () => reply });
+
+/** Captures what was actually asked of the model. */
+const spy = (reply: string): { client: VisionClient; seen: { effort?: string }[] } => {
+  const seen: { effort?: string }[] = [];
+  return { seen, client: { send: async (r) => { seen.push(r); return reply; } } };
+};
+
+describe('effort per mode', () => {
+  it('buys less thinking for the ruled table, where medium reads it just as well', async () => {
+    // Measured on logbook p024: default effort spent 10 177 thinking tokens and
+    // cost $0.336; medium spent none, returned the same 30 rows, and cost $0.084.
+    const { client: c, seen } = spy(JSON.stringify({ columns: ['Date'], rows: [] }));
+    await transcribeOne(db, pendingPages(db, 'table')[0]!, { mode: 'table', client: c, imagesRoot });
+    expect(seen[0]?.effort).toBe('medium');
+  });
+
+  it('leaves prose at the model default, because medium invents what it cannot read', async () => {
+    // Same page at medium turned an unreadable speech bubble into `ON A VU CA MI
+    // ROUTE`, where default effort marked it `[illisible:2mots]`. A guess is
+    // worse than a gap in a family's own record.
+    const { client: c, seen } = spy(JSON.stringify({ dateFrom: '1999-12-04', paragraphs: [] }));
+    await transcribeOne(db, pendingPages(db, 'prose')[0]!, { mode: 'prose', client: c, imagesRoot });
+    expect(seen[0]).not.toHaveProperty('effort');
+  });
+
+  it('honours an explicit effort over the per-mode default', async () => {
+    const { client: c, seen } = spy(JSON.stringify({ columns: ['Date'], rows: [] }));
+    await transcribeOne(db, pendingPages(db, 'table')[0]!, {
+      mode: 'table', client: c, imagesRoot, effort: 'high',
+    });
+    expect(seen[0]?.effort).toBe('high');
+  });
+});
 
 describe('pendingPages', () => {
   it('lists every page before anything is transcribed', () => {
@@ -62,6 +104,30 @@ describe('pendingPages', () => {
   it('re-lists everything when forced', () => {
     recordPass(db, 'logbook/p001', 'prose', 3, 0);
     expect(pendingPages(db, 'prose', true)).toHaveLength(2);
+  });
+
+  it('lists both documents when none is named', () => {
+    seedOtherDocument();
+    expect(pendingPages(db, 'table').map((p) => p.id)).toEqual([
+      'logbook/p001', 'logbook/p002', 'ma-vie/p001',
+    ]);
+  });
+
+  it('narrows to one document when one is named', () => {
+    // The ruled table is in the logbook alone. Sending the 103 pages of `ma vie`
+    // to the table prompt costs about $3.60 and can only return zero rows.
+    seedOtherDocument();
+    expect(pendingPages(db, 'table', false, 'logbook').map((p) => p.id)).toEqual([
+      'logbook/p001', 'logbook/p002',
+    ]);
+  });
+
+  it('narrows to one document while forced, rather than ignoring the filter', () => {
+    seedOtherDocument();
+    recordPass(db, 'logbook/p001', 'table', 25, 0);
+    expect(pendingPages(db, 'table', true, 'logbook').map((p) => p.id)).toEqual([
+      'logbook/p001', 'logbook/p002',
+    ]);
   });
 });
 

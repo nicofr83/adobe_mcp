@@ -565,10 +565,22 @@ is what will decide whether to unpark it.
 
 ## Open questions
 
-- Where do the scanned PDFs live? `docs/` holds the samples and is gitignored,
-  which is right for now but says "documentation" about irreplaceable source
-  material. Beside the photos on the external volume is the obvious home — but
-  `work/` there reads as disposable, and these are not.
+- ~~Where do the scanned PDFs live?~~ **Answered 2026-08-26: `docs/journal de
+  bord/FunFun-j de bord.pdf` (18.9 MB) and `docs/ma vie/FunFun ma vie.pdf`
+  (31.5 MB), and they are final — no rescan is coming.** Their sha256 match the
+  hashes `documents.db` recorded, so the 155 extracted page images are current.
+
+  `pdfpages` renders each page at the **embedded scan's native resolution**, not
+  a chosen DPI, so the images carry every pixel the scanner produced and no
+  more: logbook ~830×1282, *Ma vie* ~1018×1435. Both sit below the API's
+  1568 px cap, so nothing is downscaled in transit and re-extracting at a higher
+  DPI would only upscale. **Transcription accuracy is bounded by the scan, not
+  by the model** — which is what the illegible marking and the plausibility
+  check exist to absorb.
+
+  Still open, and not a spec question: both directories are gitignored and no
+  copy of either PDF was found on the external volume. The originals are
+  irreplaceable.
 - Which vision model, and does the ruled table need a different one from the
   prose? Decidable only by running both on a real page. The sampled pages are
   enough to try it.

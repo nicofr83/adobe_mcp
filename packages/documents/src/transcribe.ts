@@ -5,7 +5,7 @@ import { putLogEntry, refreshPageSpan, toLogEntries } from './logbook.ts';
 import { PROSE_PROMPT, parseProseReply } from './prose.ts';
 import { putPassage } from './store.ts';
 import { TABLE_PROMPT, parseTableReply } from './table.ts';
-import { transcribePage, type VisionClient } from './vision.ts';
+import { transcribePage, type Effort, type VisionClient } from './vision.ts';
 
 export type Mode = 'prose' | 'table';
 
@@ -28,7 +28,26 @@ export interface TranscribeOptions {
   readonly imagesRoot: string;
   readonly client?: VisionClient;
   readonly model?: string;
+  /** Overrides EFFORT_BY_MODE below. */
+  readonly effort?: Effort;
 }
+
+/**
+ * How much thinking each mode is worth, measured on logbook p024.
+ *
+ * The ruled table is a reading task, not a reasoning one: at `medium` the model
+ * stops thinking entirely, still returns all 30 rows with the same positions,
+ * and costs $0.084 against $0.336 at the default.
+ *
+ * Prose is not the same task. At `medium` the same page turned an unreadable
+ * speech bubble into `ON A VU CA MI ROUTE`; at the default it wrote
+ * `ON A VU [illisible:2mots]`. Cheaper thinking buys a confident guess, and in
+ * a family's own record a guess is worse than a marked gap.
+ */
+const EFFORT_BY_MODE: Record<Mode, Effort | undefined> = {
+  table: 'medium',
+  prose: undefined,
+};
 
 /**
  * Pages not yet ATTEMPTED in this mode.
@@ -41,14 +60,29 @@ export interface TranscribeOptions {
  *
  * A page whose call FAILED records no pass, so it does come back next run.
  */
-export function pendingPages(db: Database.Database, mode: Mode, force = false): PendingPage[] {
+export function pendingPages(
+  db: Database.Database,
+  mode: Mode,
+  force = false,
+  documentId?: string,
+): PendingPage[] {
+  // `documentId` narrows the pass to one document. The ruled table is in the
+  // logbook alone, so offering the 103 pages of `ma vie` to the table prompt
+  // pays the API to be told, 103 times, that there is no table on the page.
+  const only = documentId === undefined ? '' : ' AND p.documentId = @documentId';
   const sql = force
-    ? 'SELECT id, documentId, imagePath FROM pages ORDER BY documentId, ordinal'
+    ? `SELECT p.id, p.documentId, p.imagePath FROM pages p
+        WHERE 1 = 1${only}
+        ORDER BY p.documentId, p.ordinal`
     : `SELECT p.id, p.documentId, p.imagePath FROM pages p
         WHERE NOT EXISTS (
-          SELECT 1 FROM page_passes pp WHERE pp.pageId = p.id AND pp.mode = @mode)
+          SELECT 1 FROM page_passes pp WHERE pp.pageId = p.id AND pp.mode = @mode)${only}
         ORDER BY p.documentId, p.ordinal`;
-  return db.prepare(sql).all(force ? {} : { mode }) as PendingPage[];
+  const params: Record<string, string> = {
+    ...(force ? {} : { mode }),
+    ...(documentId === undefined ? {} : { documentId }),
+  };
+  return db.prepare(sql).all(params) as PendingPage[];
 }
 
 /** Records that a page was attempted in this mode, whatever it yielded. */
@@ -74,6 +108,7 @@ export async function transcribeOne(
 ): Promise<PageOutcome> {
   const imagePath = path.join(opts.imagesRoot, page.imagePath);
   const prompt = opts.mode === 'prose' ? PROSE_PROMPT : TABLE_PROMPT;
+  const effort = opts.effort ?? EFFORT_BY_MODE[opts.mode];
 
   let reply: string;
   try {
@@ -83,6 +118,7 @@ export async function transcribeOne(
       // same treatment as `model` just below it.
       ...(opts.client === undefined ? {} : { client: opts.client }),
       ...(opts.model === undefined ? {} : { model: opts.model }),
+      ...(effort === undefined ? {} : { effort }),
     });
   } catch (error) {
     // One page failing must not end the pass. Nothing was stored, so the page

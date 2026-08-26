@@ -2,12 +2,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 
+export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
 export interface VisionRequest {
   readonly base64: string;
   readonly mediaType: string;
   readonly prompt: string;
   readonly model: string;
   readonly maxTokens: number;
+  /** Absent leaves the model at its own default, which on Opus 5 is `high`. */
+  readonly effort?: Effort;
 }
 
 /** Injected so tests never reach the network and never need a key. */
@@ -18,12 +22,22 @@ export interface VisionClient {
 export interface VisionOptions {
   readonly model?: string;
   readonly maxTokens?: number;
+  readonly effort?: Effort;
   readonly client?: VisionClient;
 }
 
 /** Handwriting is the hard case; accuracy is worth more than cost at 150 pages. */
 const DEFAULT_MODEL = 'claude-opus-5';
-const DEFAULT_MAX_TOKENS = 8192;
+
+/**
+ * Room for the thinking as well as the answer.
+ *
+ * Measured on logbook p024 at default effort: 13 045 output tokens, of which
+ * 10 177 were thinking. `max_tokens` caps the two together, so 8 192 truncated
+ * the response mid-thought — the message came back with no text block at all
+ * and the parser saw an empty string, reported as `reply is not JSON:`.
+ */
+const DEFAULT_MAX_TOKENS = 16000;
 
 const MEDIA_TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
@@ -37,6 +51,7 @@ class AnthropicClient implements VisionClient {
     const message = await this.api.messages.create({
       model: request.model,
       max_tokens: request.maxTokens,
+      ...(request.effort === undefined ? {} : { output_config: { effort: request.effort } }),
       messages: [{
         role: 'user',
         content: [
@@ -73,5 +88,6 @@ export async function transcribePage(
     prompt,
     model: opts.model ?? DEFAULT_MODEL,
     maxTokens: opts.maxTokens ?? DEFAULT_MAX_TOKENS,
+    ...(opts.effort === undefined ? {} : { effort: opts.effort }),
   });
 }
