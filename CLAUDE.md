@@ -217,18 +217,35 @@ When an album's leaf is bare year, its photos are the ones that were never
 filed into the right sub-album. Not a place, not a stay: a heap that needs eyes,
 and it should be marked to verify rather than bracketed.
 
-### 2002-12-24 is a parser fallback, not a day
+### The date seed was a ratchet — fixed 2026-08-26
 
-45 entries carry that date, drawn from **seven different pages** (p027 through
-p050). A page whose span reads 2000-01-25 → 2002-12-24 is not a page of a
-logbook. The cause is visible in the remarks: the day and month are written at
-the end of the remark column — `15-6`, `18-6`, `21-6`, `2-7` on p042, `14-3` and
-`21-3` on p049 — and the parser reads none of them, falling back to the last
-date it knows. Page 49 is the Turks and Caicos passage, northbound to the
-Bahamas, and its `21-3` puts it in **March 2002**, not December.
+45 entries carried 2002-12-24, drawn from **seven different pages** (p027 through
+p050), a day written on none of them. `dateFromEarlierPages` returned
+`MAX(date)` over every earlier page of the document rather than the day the
+sheet before ended on. Page 27 holds a December 2002 cell among rows that are
+otherwise January; page 29 opens with times alone and inherited it; page 29 then
+became the maximum for page 34, and so on down the book. The maximum could only
+ever move forward. Reading the **last row of the nearest earlier page with
+entries** lets a wrong date fall out again on the next sheet that writes its own.
 
-1999-12-05 also carries 47 entries, and that one looks real: two consecutive
-pages of the Atlantic crossing, half-hourly fixes.
+After the fix and `npm run reparse` — free, the replies were already paid for —
+the bucket is 45 → 1, with 1 012 entries and 543 positions unchanged. Pages
+recovered their real spans: p034 now covers five days, p049 **all 19 rows on
+2002-03-13**, which is the Turks and Caicos passage in **March 2002**, exactly
+where its `21-3` marker put it.
+
+Two faults remain and are not this one:
+
+- **The day and month are sometimes written at the end of the remark column** —
+  `15-6`, `18-6`, `21-6`, `2-7` on p042, `14-3` and `21-3` on p049 — and the
+  parser reads none of them, so a page collapses onto its first day. 20 pages
+  still span more than 30 days.
+- **Page 27's own December cells** (`19/12`, `21/12`, `23/12`, `24/12`) sit among
+  January rows on a page that is the Atlantic landfall at Guadeloupe. Whether
+  they are misread or genuinely out of order needs eyes on the scan, not code.
+
+1999-12-05 carries 47 entries and that one looks real: two consecutive pages of
+the Atlantic crossing, half-hourly fixes.
 
 ### Ghislaine alone at St Martin
 

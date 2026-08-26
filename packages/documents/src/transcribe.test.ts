@@ -416,3 +416,42 @@ describe('a continuation page, where no line carries a day', () => {
       .toEqual([{ date: '1999-12-04' }]);
   });
 });
+
+describe('a continuation page, when an earlier page jumped forward', () => {
+  it('continues the page before it, not the latest date in the whole document', async () => {
+    // Page 27 carries a December 2002 cell, page 28 ends in January 2000, and
+    // page 29 opens with times alone. Taking the maximum over every earlier
+    // page handed page 29 the December date — fifteen sheets and two years
+    // away — and page 29 then seeded the pages after it in turn. 45 entries
+    // across seven pages came out 2002-12-24, a date written on none of them.
+    seedPage('logbook/p003', 3);
+    await transcribeOne(db, { id: 'logbook/p001', documentId: 'logbook', imagePath: 'd/logbook-p001.jpg' }, {
+      mode: 'table',
+      client: client(JSON.stringify({
+        year: 2002, columns: ['Date', 'Position'],
+        rows: [{ Date: '24/12', Position: '16.30N 61.60W' }],
+      })),
+      imagesRoot,
+    });
+    await transcribeOne(db, { id: 'logbook/p002', documentId: 'logbook', imagePath: 'd/logbook-p002.jpg' }, {
+      mode: 'table',
+      client: client(JSON.stringify({
+        year: 2000, columns: ['Date', 'Position'],
+        rows: [{ Date: '20/1', Position: '17.02N 61.45W' }],
+      })),
+      imagesRoot,
+    });
+
+    const outcome = await transcribeOne(db, { id: 'logbook/p003', documentId: 'logbook', imagePath: 'd/logbook-p003.jpg' }, {
+      mode: 'table',
+      client: client(JSON.stringify({
+        columns: ['Date', 'Position'],
+        rows: [{ Date: '11.38', Position: '17.05N 61.50W' }],
+      })),
+      imagesRoot,
+    });
+    expect(outcome.stored).toBe(1);
+    expect(db.prepare("SELECT date FROM log_entries WHERE pageId = 'logbook/p003'").get())
+      .toEqual({ date: '2000-01-20' });
+  });
+});

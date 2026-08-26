@@ -207,20 +207,36 @@ function storeProse(db: Database.Database, page: PendingPage, reply: string): Pa
 }
 
 /**
- * The year of the last dated entry on an earlier page of the same document.
+ * The day the sheet before this one ended on.
  *
  * Page 21 reads 27 ruled lines and writes the year on none of them — not in the
  * table, not in the margin, nowhere the model can see it. A ship's log is
  * chronological and page 20 ends in November 1999, so the year is not in doubt;
  * it is simply not on that sheet of paper. Used only after the page's own
  * evidence is exhausted.
+ *
+ * The last row of the nearest earlier page, and **not** `MAX(date)` over every
+ * earlier page. The maximum is a ratchet: page 27 carries a December 2002 cell
+ * among rows that are otherwise January, page 28 ends in January 2000, and page
+ * 29 opens with times alone. The maximum handed page 29 that December date,
+ * page 29 then became the maximum for page 34, and so on down the book — 45
+ * entries across seven pages dated 2002-12-24, a day written on none of them,
+ * carrying the Turks and Caicos passage of March 2002 with them. Reading the
+ * previous page instead lets a wrong date fall out again on the next sheet that
+ * writes its own; the maximum could only ever move forward.
+ *
+ * `ordinal DESC, seq DESC` rather than the immediately preceding ordinal: a page
+ * that failed to parse, or holds prose and no table, has no entries at all, and
+ * the day still carries across it.
  */
 function dateFromEarlierPages(db: Database.Database, pageId: string): string | null {
   const row = db.prepare(
-    `SELECT MAX(l.date) AS date FROM log_entries l
+    `SELECT l.date FROM log_entries l
        JOIN pages p ON p.id = l.pageId
       WHERE p.documentId = (SELECT documentId FROM pages WHERE id = @pageId)
-        AND p.ordinal < (SELECT ordinal FROM pages WHERE id = @pageId)`,
+        AND p.ordinal < (SELECT ordinal FROM pages WHERE id = @pageId)
+      ORDER BY p.ordinal DESC, l.seq DESC
+      LIMIT 1`,
   ).get({ pageId }) as { date: string | null } | undefined;
   return row?.date ?? null;
 }
