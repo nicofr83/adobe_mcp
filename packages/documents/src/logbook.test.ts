@@ -334,3 +334,39 @@ describe('toLogEntries, on a page that never writes its year', () => {
     expect(toLogEntries(dated, 'logbook/p003', 1998)[0]?.date).toBe('1999-07-09');
   });
 });
+
+describe('parseLogDate, on a cell it should refuse', () => {
+  const CONTEXT = { lastDate: '1998-08-16', year: 1998 };
+
+  it('refuses a month that does not exist, rather than storing it', () => {
+    // Page 5 stored 1998-18-10. A date with an 18th month is not a date, and a
+    // row that carries one is a misreading of the cell, not a record of a day.
+    expect(parseLogDate('10.18.98', { lastDate: null, year: null })).toBeNull();
+  });
+
+  it('refuses a day that does not exist', () => {
+    expect(parseLogDate('45.8.98', { lastDate: null, year: null })).toBeNull();
+  });
+
+  it('refuses a year outside the voyage', () => {
+    // Page 29 stored 2009-01-27 for a passage between Antigua and St Barth. The
+    // boat was there in 2001. A two-digit year misread by one digit lands
+    // eleven years away, and nothing downstream would notice.
+    expect(parseLogDate('27.1.09', { lastDate: null, year: null })).toBeNull();
+    expect(parseLogDate('2.11.04', { lastDate: null, year: null })).toBeNull();
+  });
+
+  it('inherits the day above rather than dropping a row it cannot date', () => {
+    // The row still holds a position and a remark. Only its date was unreadable.
+    expect(parseLogDate('10.18.98', CONTEXT)).toEqual({ date: '1998-08-16', time: null });
+  });
+
+  it('still reads the dates the logbook actually writes', () => {
+    expect(parseLogDate('11.8.98', { lastDate: null, year: null }))
+      .toEqual({ date: '1998-08-11', time: null });
+    expect(parseLogDate('21/2/2000', { lastDate: null, year: null }))
+      .toEqual({ date: '2000-02-21', time: null });
+    expect(parseLogDate('2-6-2', { lastDate: null, year: null }))
+      .toEqual({ date: '2002-06-02', time: null });
+  });
+});

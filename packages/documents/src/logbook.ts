@@ -69,6 +69,16 @@ const WHOLE_TIME = /^\d{1,2}[h:.]\d{2}$/u;
  * — page 52 writes `2-6-2` for 2 June 2002 — so a bare `2` is 2002, not 2002 BC
  * and not 1902.
  */
+/** The voyage. A date outside it did not happen aboard this boat. */
+const FIRST_YEAR = 1998;
+const LAST_YEAR = 2003;
+
+function isVoyageDate(day: number, month: number, year: number): boolean {
+  if (month < 1 || month > 12) return false;
+  if (day < 1 || day > 31) return false;
+  return year >= FIRST_YEAR && year <= LAST_YEAR;
+}
+
 export function expandYear(raw: string): number {
   const n = Number(raw);
   if (raw.length === 4) return n;
@@ -118,9 +128,17 @@ export function parseLogDate(
 
   const full = FULL_DATE.exec(text);
   if (full !== null) {
+    const day = Number(full[1]);
+    const month = Number(full[2]);
     const year = expandYear(full[3] as string);
-    const date = `${year}-${String(Number(full[2])).padStart(2, '0')}-${String(Number(full[1])).padStart(2, '0')}`;
-    return { date, time };
+    // A date the calendar does not have is a misreading of the cell, not a day.
+    // Page 5 stored 1998-18-10 and page 29 stored 2009-01-27 for a passage the
+    // boat made in 2001 — a two-digit year misread by one digit lands eleven
+    // years away, and nothing downstream would have noticed either.
+    if (isVoyageDate(day, month, year)) {
+      const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      return { date, time };
+    }
   }
 
   const dayMonth = DAY_MONTH.exec(text);

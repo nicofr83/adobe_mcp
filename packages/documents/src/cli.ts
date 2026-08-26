@@ -5,7 +5,7 @@ import { ingestHtml } from './html.ts';
 import { ingestPages } from './pdf.ts';
 import { openDocumentStore, putDocument } from './store.ts';
 import { sha256File } from './hash.ts';
-import { pendingPages, transcribeOne, type Mode } from './transcribe.ts';
+import { applyReply, pendingPages, storedReply, transcribeOne, type Mode } from './transcribe.ts';
 import type { Effort } from './vision.ts';
 
 /** The scanned documents, and where their images landed. */
@@ -119,13 +119,58 @@ async function runTranscribe(mode: Mode): Promise<void> {
   }
 }
 
+/**
+ * Re-reads every stored reply with the current parser. No API calls, no cost.
+ *
+ * The parser has been wrong three times where the model was right, and each
+ * time the page had already been paid for. This is the command that makes the
+ * next parser fix free.
+ */
+function reparse(): void {
+  const config = loadConfig();
+  const db = openDocumentStore(paths.documentsDb(config));
+  const doc = process.argv.indexOf('--doc');
+  const documentId = doc === -1 ? undefined : process.argv[doc + 1];
+  const modeArg = process.argv.indexOf('--mode');
+  const wanted = modeArg === -1 ? undefined : process.argv[modeArg + 1] as Mode;
+  try {
+    const replies = db.prepare(
+      `SELECT r.pageId, r.mode FROM page_replies r JOIN pages p ON p.id = r.pageId
+        WHERE (@documentId IS NULL OR p.documentId = @documentId)
+          AND (@mode IS NULL OR r.mode = @mode)
+        ORDER BY p.documentId, p.ordinal, r.mode`,
+    ).all({ documentId: documentId ?? null, mode: wanted ?? null }) as
+      { pageId: string; mode: Mode }[];
+    process.stdout.write(`${replies.length} stored replies to re-read\n`);
+
+    let stored = 0, failed = 0;
+    for (const r of replies) {
+      const reply = storedReply(db, r.pageId, r.mode);
+      if (reply === null) continue;
+      const out = applyReply(db, r.pageId, r.mode, reply);
+      if (out.error !== undefined) {
+        failed += 1;
+        process.stdout.write(`  ${r.pageId} ${r.mode}: FAILED ${out.error}\n`);
+        continue;
+      }
+      stored += out.stored;
+      process.stdout.write(`  ${r.pageId} ${r.mode}: ${out.stored}\n`);
+    }
+    process.stdout.write(`\n${stored} rows stored, ${failed} replies failed\n`);
+  } finally {
+    db.close();
+  }
+}
+
 const command = process.argv[2];
 if (command === 'extract-pages') extractPages();
 else if (command === 'ingest-web') ingestWeb();
 else if (command === 'transcribe') await runTranscribe('prose');
 else if (command === 'parse-log') await runTranscribe('table');
+else if (command === 'reparse') reparse();
 else {
-  process.stderr.write('usage: cli.ts extract-pages | ingest-web | transcribe | parse-log\n' +
-    '  transcribe | parse-log [--doc <id>] [--page <n>] [--effort <level>] [--force]\n');
+  process.stderr.write('usage: cli.ts extract-pages | ingest-web | transcribe | parse-log | reparse\n' +
+    '  transcribe | parse-log [--doc <id>] [--page <n>] [--effort <level>] [--force]\n' +
+    '  reparse [--doc <id>] [--mode prose|table]   re-reads stored replies, no API calls\n');
   process.exitCode = 1;
 }

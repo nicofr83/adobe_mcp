@@ -85,6 +85,27 @@ export function pendingPages(
   return db.prepare(sql).all(params) as PendingPage[];
 }
 
+/** Keeps the model's own words, so a later parser can be tried for free. */
+export function putReply(
+  db: Database.Database, pageId: string, mode: Mode, reply: string,
+): void {
+  db.prepare(
+    `INSERT INTO page_replies(pageId, mode, reply, at)
+     VALUES (?, ?, ?, datetime('now'))
+     ON CONFLICT(pageId, mode) DO UPDATE SET reply = excluded.reply, at = excluded.at`,
+  ).run(pageId, mode, reply);
+}
+
+/** What the model said for this page and mode, or null if it was never asked. */
+export function storedReply(
+  db: Database.Database, pageId: string, mode: Mode,
+): string | null {
+  const row = db.prepare(
+    'SELECT reply FROM page_replies WHERE pageId = ? AND mode = ?',
+  ).get(pageId, mode) as { reply: string } | undefined;
+  return row?.reply ?? null;
+}
+
 /** Records that a page was attempted in this mode, whatever it yielded. */
 export function recordPass(
   db: Database.Database,
@@ -126,12 +147,36 @@ export async function transcribeOne(
     return { pageId: page.id, stored: 0, illegible: 0, flags: [], error: String(error) };
   }
 
+  // Before parsing, not after: an unparseable reply is precisely the one a later
+  // parser will handle, and precisely the one worth not paying for twice.
+  putReply(db, page.id, opts.mode, reply);
+
+  return applyReply(db, page.id, opts.mode, reply);
+}
+
+/**
+ * Stores a reply the model has already given.
+ *
+ * The half of the pass that costs nothing. Splitting it out is what makes a
+ * parser fix free: `reparse` walks page_replies and calls this, and the same
+ * code runs whether the words arrived a second ago or a month ago.
+ */
+export function applyReply(
+  db: Database.Database,
+  pageId: string,
+  mode: Mode,
+  reply: string,
+): PageOutcome {
+  const page = db.prepare(
+    'SELECT id, documentId, imagePath FROM pages WHERE id = ?',
+  ).get(pageId) as PendingPage | undefined;
+  if (page === undefined) {
+    return { pageId, stored: 0, illegible: 0, flags: [], error: `no such page: ${pageId}` };
+  }
   try {
-    return opts.mode === 'prose'
-      ? storeProse(db, page, reply)
-      : storeTable(db, page, reply);
+    return mode === 'prose' ? storeProse(db, page, reply) : storeTable(db, page, reply);
   } catch (error) {
-    return { pageId: page.id, stored: 0, illegible: 0, flags: [], error: String(error) };
+    return { pageId, stored: 0, illegible: 0, flags: [], error: String(error) };
   }
 }
 

@@ -71,6 +71,21 @@ CREATE TABLE IF NOT EXISTS log_entries(
 CREATE INDEX IF NOT EXISTS log_entries_page ON log_entries(pageId, seq);
 CREATE INDEX IF NOT EXISTS log_entries_time ON log_entries(date, time);
 
+-- What the model actually said, verbatim, before anything parsed it.
+--
+-- The parser is wrong more often than the model is: the merged "Date Heure"
+-- heading, the year written only on a pasted sticker, the 18th month. Each of
+-- those was found after the page had been read and paid for, and without the
+-- reply on disk every fix means buying all 155 pages again. Kept even when the
+-- parse fails — that is the case worth keeping.
+CREATE TABLE IF NOT EXISTS page_replies(
+  pageId TEXT NOT NULL REFERENCES pages(id),
+  mode   TEXT NOT NULL,
+  reply  TEXT NOT NULL,
+  at     TEXT NOT NULL,
+  PRIMARY KEY (pageId, mode)
+);
+
 -- One row per (page, mode) that was ATTEMPTED, whatever it yielded.
 --
 -- Resume cannot key on output alone. Some pages carry nothing for a given mode:

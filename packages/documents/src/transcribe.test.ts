@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDocumentStore, putDocument, putPage, putPassage } from './store.ts';
-import { pendingPages, recordPass, transcribeOne } from './transcribe.ts';
+import { applyReply, pendingPages, recordPass, storedReply, transcribeOne } from './transcribe.ts';
 import type { VisionClient } from './vision.ts';
 
 let dir: string;
@@ -284,5 +284,63 @@ describe('transcribeOne', () => {
     // A surviving 3rd-row fix would pull endAt on to 02:00, a page it no longer covers.
     const span = db.prepare('SELECT startAt, endAt FROM pages WHERE id = ?').get(page.id);
     expect(span).toEqual({ startAt: '1999-12-04T00:00', endAt: '1999-12-04T00:00' });
+  });
+});
+
+describe('the model reply is kept', () => {
+  it('stores what the model said, so a parser fix costs nothing to re-apply', async () => {
+    // Every parser bug found so far — the merged `Date Heure` heading, the
+    // missing year, the 18th month — was found after the page had been read and
+    // paid for. Without the reply on disk, each fix means buying all 155 pages
+    // again.
+    const reply = JSON.stringify({ dateFrom: '1999-12-04', paragraphs: ['Départ'] });
+    await transcribeOne(db, pendingPages(db, 'prose')[0]!, {
+      mode: 'prose', client: client(reply), imagesRoot,
+    });
+    expect(storedReply(db, 'logbook/p001', 'prose')).toBe(reply);
+  });
+
+  it('keeps the reply even when the parse of it fails', async () => {
+    // This is the case that matters: an unparseable reply is exactly the one a
+    // later parser will handle, and exactly the one worth not paying for twice.
+    const reply = JSON.stringify({
+      columns: ['Date', 'Position'],
+      rows: [{ Date: '9/7 13h20', Position: '14.25N 41.55W' }],
+    });
+    const outcome = await transcribeOne(db, pendingPages(db, 'table')[0]!, {
+      mode: 'table', client: client(reply), imagesRoot,
+    });
+    expect(outcome.error).toBeDefined();
+    expect(storedReply(db, 'logbook/p001', 'table')).toBe(reply);
+  });
+
+  it('has nothing for a page never sent', () => {
+    expect(storedReply(db, 'logbook/p002', 'prose')).toBeNull();
+  });
+});
+
+describe('applyReply', () => {
+  it('re-reads a stored reply with the current parser, without asking the model', async () => {
+    // A page read under a parser that could not handle its header should be
+    // recoverable by fixing the parser, not by buying the page again.
+    const reply = JSON.stringify({
+      year: 1998,
+      columns: ['Date Heure', 'Position', 'Remarques'],
+      rows: [{ 'Date Heure': '9/7 13h20', Position: '14.25N 41.55W', Remarques: 'Départ' }],
+    });
+    await transcribeOne(db, pendingPages(db, 'table')[0]!, {
+      mode: 'table', client: client(reply), imagesRoot,
+    });
+    db.prepare('DELETE FROM log_entries').run();
+
+    const outcome = applyReply(db, 'logbook/p001', 'table', reply);
+    expect(outcome.stored).toBe(1);
+    expect(db.prepare('SELECT date FROM log_entries').get()).toEqual({ date: '1998-07-09' });
+  });
+
+  it('reports the failure rather than throwing, so one bad page does not end a re-parse', () => {
+    const outcome = applyReply(db, 'logbook/p001', 'table', 'not json at all');
+    expect(outcome.error).toMatch(/not JSON/u);
+    expect(outcome.stored).toBe(0);
   });
 });
