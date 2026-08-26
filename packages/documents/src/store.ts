@@ -38,6 +38,12 @@ export function openDocumentStore(path: string): Database.Database {
   const db = new Database(path);
   db.pragma('journal_mode = WAL');
   db.exec(DOCUMENTS_SCHEMA);
+  // `CREATE TABLE IF NOT EXISTS` does nothing to a table that is already there,
+  // so a column added after the first store was written has to be added by hand.
+  const columns = db.prepare('PRAGMA table_info(pages)').all() as { name: string }[];
+  if (!columns.some((c) => c.name === 'spanSource')) {
+    db.exec('ALTER TABLE pages ADD COLUMN spanSource TEXT');
+  }
   return db;
 }
 

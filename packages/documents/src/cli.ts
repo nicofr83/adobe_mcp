@@ -1,6 +1,7 @@
 #!/usr/bin/env -S npx tsx
 import path from 'node:path';
 import { dropOutlierFixes } from './logbook.ts';
+import { refreshProseSpans } from './spans.ts';
 import { loadConfig, paths } from './config.ts';
 import { ingestHtml, webPages } from './html.ts';
 import { ingestPages } from './pdf.ts';
@@ -177,6 +178,30 @@ function reparse(): void {
     if (withdrawn.length > 0) {
       process.stdout.write(
         `${withdrawn.length} positions withdrawn as unreachable: ${withdrawn.join(', ')}\n`,
+      );
+    }
+
+    // Every paged document that is not the logbook. The logbook excludes itself
+    // by having log_entries: its spans come from those, and carry positions with
+    // them, which a pass over passages would overwrite with nothing.
+    //
+    // The test is on the DOCUMENT, not the page. Asking whether *this page* has
+    // entries swept in the logbook's own prose-only sheets and rewrote their
+    // spans from passages, throwing away the fixes beside them.
+    const prose = db.prepare(
+      `SELECT DISTINCT p.documentId FROM pages p
+        WHERE (@documentId IS NULL OR p.documentId = @documentId)
+          AND NOT EXISTS (
+            SELECT 1 FROM log_entries l JOIN pages q ON q.id = l.pageId
+             WHERE q.documentId = p.documentId)
+          AND EXISTS (SELECT 1 FROM passages s WHERE s.pageId = p.id)
+        ORDER BY p.documentId`,
+    ).all({ documentId: documentId ?? null }) as { documentId: string }[];
+    for (const d of prose) {
+      const counts = refreshProseSpans(db, d.documentId);
+      process.stdout.write(
+        `${d.documentId}: ${counts.dated} pages dated by their own text, ` +
+        `${counts.carried} carried from the page before\n`,
       );
     }
   } finally {

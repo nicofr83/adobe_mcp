@@ -288,6 +288,35 @@ Net: **654 positions against 543**, none outside the voyage box, extremes
 `1146N 6233W` with no separator at all, `41°11'290"`, minutes of 82 and 94, and
 the ones the scan left as `[illisible]`.
 
+### `Ma vie` — every page carries a span now
+
+Told by Nicolas on 2026-08-26. The 103 pages of `docs/ma vie` had no span at
+all: `refreshPageSpan` fills `pages.startAt`/`endAt` from `log_entries`, and a
+narrative has none. What it has is a day written into the prose, which the
+transcription had already lifted into `passages.dateFrom` — 677 of its 798
+passages carry one.
+
+`refreshProseSpans` in `packages/documents/src/spans.ts`, run at the end of
+`reparse`:
+
+- **A page starts where the page before it ended.** The narrative does not
+  restart at the sheet. A page's own earliest date is only the first day it
+  happens to mention; the first page is the only one where the two coincide.
+- **A page that names no day takes the day before as both ends**, marked
+  `carried` in the new `pages.spanSource` column. 22 of the 103 name none. A
+  carried day is an inference and must not look like a reading — the other 81
+  are marked `passages`, and `refreshPageSpan` marks the logbook's `entries`.
+- A page with nothing before it and no day of its own keeps a null span.
+
+Result: 103 of 103 pages spanned, **1999-08-04 → 1999-11-18**, not one page
+whose start is past its end. The book's dated part is the Atlantic departure,
+three and a half months of it.
+
+The pass is chosen **per document, not per page**. Asking whether *this page*
+has log entries swept in the logbook's own prose-only sheets and rewrote their
+spans from passages, throwing away the fixes beside them. The web documents have
+no pages at all, so they were never in reach.
+
 ### Ghislaine alone at St Martin
 
 Told by Nicolas, and it is the counter-example to reading an album as one crew

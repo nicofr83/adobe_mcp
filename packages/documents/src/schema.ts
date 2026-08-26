@@ -32,7 +32,11 @@ CREATE TABLE IF NOT EXISTS pages(
   height     INTEGER NOT NULL,
   startAt    TEXT, endAt   TEXT,
   startLat   REAL, startLon REAL,
-  endLat     REAL, endLon   REAL
+  endLat     REAL, endLon   REAL,
+  -- Where the span came from: 'passages' when the page names its own day,
+  -- 'carried' when it names none and continues the page before it. A carried
+  -- day is an inference, and a reader has to be able to tell.
+  spanSource TEXT
 );
 
 CREATE INDEX IF NOT EXISTS pages_span ON pages(documentId, startAt, endAt);

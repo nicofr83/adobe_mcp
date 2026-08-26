@@ -352,7 +352,7 @@ export function refreshPageSpan(db: Database.Database, pageId: string): void {
   if (rows.length === 0) {
     db.prepare(
       `UPDATE pages SET startAt = NULL, endAt = NULL, startLat = NULL, startLon = NULL,
-        endLat = NULL, endLon = NULL WHERE id = ?`,
+        endLat = NULL, endLon = NULL, spanSource = NULL WHERE id = ?`,
     ).run(pageId);
     return;
   }
@@ -364,8 +364,8 @@ export function refreshPageSpan(db: Database.Database, pageId: string): void {
   const last = rows[rows.length - 1] as (typeof rows)[number];
 
   db.prepare(
-    `UPDATE pages SET startAt = ?, endAt = ?, startLat = ?, startLon = ?, endLat = ?, endLon = ?
-      WHERE id = ?`,
+    `UPDATE pages SET startAt = ?, endAt = ?, startLat = ?, startLon = ?, endLat = ?, endLon = ?,
+      spanSource = 'entries' WHERE id = ?`,
   ).run(
     stamp(first), stamp(last),
     located[0]?.latitude ?? null, located[0]?.longitude ?? null,

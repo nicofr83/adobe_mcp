@@ -257,8 +257,13 @@ describe('refreshPageSpan', () => {
         });
       }
       refreshPageSpan(db, 'logbook/p024');
-      const row = db.prepare('SELECT startAt, endAt, startLat, endLon FROM pages WHERE id = ?')
-        .get('logbook/p024') as Record<string, unknown>;
+      const row = db.prepare(
+        'SELECT startAt, endAt, startLat, endLon, spanSource FROM pages WHERE id = ?',
+      ).get('logbook/p024') as Record<string, unknown>;
+      // Says where the span came from, the same way a prose page does. Without
+      // it a logbook page that a prose pass had once touched keeps claiming its
+      // span was carried from the sheet before.
+      expect(row['spanSource']).toBe('entries');
       expect(row['startAt']).toBe('1999-12-04T00:00');
       expect(row['endAt']).toBe('1999-12-06T16:59');
       expect(row['startLat']).toBeCloseTo(14.4, 6);
