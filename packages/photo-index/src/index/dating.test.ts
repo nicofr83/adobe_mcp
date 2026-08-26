@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { loadProposals } from './dating.ts';
+import { loadDoubts, loadProposals } from './dating.ts';
 
 let dir: string;
 let store: string;
@@ -57,5 +57,41 @@ describe('loadProposals', () => {
     const db = new Database(store, { readonly: true });
     expect(db.prepare('SELECT COUNT(*) n FROM proposals').get()).toEqual({ n: 1 });
     db.close();
+  });
+});
+
+const seedDoubts = (rows: { photoId: string; albumPath: string; reason: string }[]): void => {
+  const db = new Database(store);
+  db.exec(`CREATE TABLE IF NOT EXISTS unresolved(
+    photoId TEXT PRIMARY KEY, albumPath TEXT NOT NULL,
+    reason TEXT NOT NULL, createdAt TEXT NOT NULL)`);
+  const insert = db.prepare(
+    `INSERT INTO unresolved VALUES (@photoId, @albumPath, @reason, '2026-08-26')`,
+  );
+  for (const r of rows) insert.run(r);
+  db.close();
+};
+
+describe('loadDoubts', () => {
+  it('reads why a photo has no proposal, keyed by the id that survives a rebuild', () => {
+    seedDoubts([
+      { photoId: 'asset-b', albumPath: '2002/2002-24 TCI', reason: 'album-not-in-logbook' },
+    ]);
+    expect(loadDoubts(store)?.get('asset-b')).toEqual({
+      albumPath: '2002/2002-24 TCI', reason: 'album-not-in-logbook',
+    });
+  });
+
+  it('is null when no dating store has been built yet', () => {
+    // A fresh clone must produce a working index before anyone has transcribed
+    // a logbook. Same contract as loadProposals.
+    expect(loadDoubts(path.join(dir, 'absent.db'))).toBeNull();
+  });
+
+  it('is an empty map for a store written before the table existed', () => {
+    // dating.db predates `unresolved` by several runs. An older store is not a
+    // broken one, and a build must not fall over on it.
+    seed([{ photoId: 'asset-a', date: '1999-12-04' }]);
+    expect(loadDoubts(store)?.size).toBe(0);
   });
 });

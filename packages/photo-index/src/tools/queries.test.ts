@@ -28,6 +28,8 @@ beforeEach(() => {
       photoId INTEGER PRIMARY KEY, date TEXT NOT NULL, dateSource TEXT NOT NULL,
       latitude REAL, longitude REAL, positionSource TEXT, evidence TEXT NOT NULL,
       spanHours REAL, confidence TEXT NOT NULL);
+    CREATE TABLE photo_doubts(
+      photoId INTEGER PRIMARY KEY, albumPath TEXT NOT NULL, reason TEXT NOT NULL);
     CREATE TABLE people(id INTEGER PRIMARY KEY, name TEXT);
     CREATE VIRTUAL TABLE photos_fts USING fts5(
       path, groupName, albumPath, place, people, tags, caption, ocr,
@@ -139,5 +141,37 @@ describe('getPhoto, on a photograph dated from the logbook', () => {
 
   it('offers no proposal field at all for a photo that carries its own date', () => {
     expect(getPhoto(db, 2)).not.toHaveProperty('proposal');
+  });
+});
+
+describe('the photographs the dating pass could not date', () => {
+  beforeEach(() => {
+    db.prepare('INSERT INTO photo_doubts(photoId, albumPath, reason) VALUES (?, ?, ?)')
+      .run(1, 'Gigi Recettes', 'album-not-in-logbook');
+  });
+
+  it('gives the reason on the photo, beside the proposal and never inside it', () => {
+    // A doubt is an assertion about the pass, not about the photograph. Folding
+    // it into the photo's own fields would make "this has no date" and "the
+    // camera recorded none" the same sentence, and they are not.
+    expect(getPhoto(db, 1)).toMatchObject({
+      doubt: { albumPath: 'Gigi Recettes', reason: 'album-not-in-logbook' },
+    });
+  });
+
+  it('says nothing at all for a photo that carries no doubt', () => {
+    expect(getPhoto(db, 2)).not.toHaveProperty('doubt');
+  });
+
+  it('finds the photos held up by one named reason', () => {
+    expect(ids({ doubt: 'album-not-in-logbook' })).toEqual([1]);
+  });
+
+  it('finds every photo in doubt, whatever the reason', () => {
+    expect(ids({ doubt: 'any' })).toEqual([1]);
+  });
+
+  it('finds the photos with no doubt against them', () => {
+    expect(ids({ doubt: 'none' })).toEqual([2]);
   });
 });

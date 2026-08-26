@@ -128,6 +128,18 @@ CREATE TABLE IF NOT EXISTS photo_proposals(
 );
 CREATE INDEX IF NOT EXISTS photo_proposals_date ON photo_proposals(date);
 
+-- Why a photograph has no proposal. Its own table beside photo_proposals, and
+-- for the same reason: an inference about a photograph never sits in the
+-- photograph's own columns. A missing row in photo_proposals reads the same
+-- whether the pass never reached the album or the logbook never named it, and
+-- that difference is the whole point of keeping it.
+CREATE TABLE IF NOT EXISTS photo_doubts(
+  photoId   INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+  albumPath TEXT NOT NULL,
+  reason    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS photo_doubts_reason ON photo_doubts(reason);
+
 -- ocr is its own column, not part of caption, because they answer different
 -- questions. caption describes a photo (title, description, dominant colour);
 -- ocr is what is printed inside it. Folding them together made a search for

@@ -8,7 +8,7 @@ import { snapshotCatalog } from '../catalog/snapshot.ts';
 import { loadConfig, paths, type Config } from '../config.ts';
 import type { ManifestEntry, PhotoRecord } from '../domain/types.ts';
 import { ftsOcr, loadContent } from './content.ts';
-import { loadProposals } from './dating.ts';
+import { loadDoubts, loadProposals } from './dating.ts';
 import { buildAlbumIndex, toPhotoRecord } from './extract.ts';
 import { SCHEMA } from './schema.ts';
 
@@ -189,6 +189,9 @@ function writeAll(
      VALUES (@photoId, @date, @dateSource, @latitude, @longitude,
              @positionSource, @evidence, @spanHours, @confidence)`,
   );
+  const insertDoubt = db.prepare(
+    'INSERT INTO photo_doubts(photoId, albumPath, reason) VALUES (@photoId, @albumPath, @reason)',
+  );
 
   // The content store (OCR text, dominant colour) is a separate, optional pass — a
   // fresh clone must still produce a working index before anyone has run it.
@@ -207,6 +210,10 @@ function writeAll(
       ? 'no dating store: photos without a capture date stay undated'
       : `dating store loaded: ${proposals.size} proposals, keyed by cloudAssetId`,
   );
+  const doubts = loadDoubts(datingPath);
+  if (doubts !== null && doubts.size > 0) {
+    log(`${doubts.size} photographs recorded as undated, with the reason why`);
+  }
 
   const run = db.transaction((rows: readonly PhotoRecord[]) => {
     for (const record of rows) {
@@ -235,6 +242,13 @@ function writeAll(
           spanHours: proposal.spanHours,
           confidence: proposal.confidence,
         });
+      }
+
+      // A photograph is in one table or the other, never both — the dating pass
+      // reconciles that before it writes, so nothing here has to choose.
+      const doubt = doubts?.get(record.cloudAssetId);
+      if (doubt !== undefined) {
+        insertDoubt.run({ photoId: id, albumPath: doubt.albumPath, reason: doubt.reason });
       }
 
       const names = new Set<string>();

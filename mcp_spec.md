@@ -131,8 +131,16 @@ through a read-only handle exactly as it reads the content store, and never
 writes into it. A proposed date must never become indistinguishable from an EXIF
 reading.
 
-Beside `proposals` it holds `unresolved`, one row per photograph the pass could
-not date, carrying the reason: `not-a-stay`, `album-not-in-logbook`,
+`build-index` folds both tables in: `photo_proposals` and `photo_doubts`, keyed
+by `photos.id` and joined on `cloudAssetId`, which the catalog assigns and no
+rebuild reassigns. `search_photos` takes `doubt` — a reason, or `any`, or
+`none` — and `get_photo` returns `proposal` and `doubt` as their own fields,
+never merged into the photograph's own columns. `doubt` is about the pass and
+not the camera: `hasGps: false` says no position was recorded, while
+`doubt: 'album-not-in-logbook'` says the logbook never names the place.
+
+Beside `proposals` the store holds `unresolved`, one row per photograph the pass
+could not date, carrying the reason: `not-a-stay`, `album-not-in-logbook`,
 `no-place-in-name`, `out-of-logbook-period`. A missing proposal on its own says
 nothing — the reason is knowable only while the decision is being taken. A photo
 appears in exactly one of the two tables. Both are derived and rebuilt by every
@@ -143,8 +151,8 @@ pass, so nothing hand-written belongs in either; corrections go to
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `search_photos` | any of: `text`, `inImage`, `year`, `month`, `dateFrom`/`dateTo`, `group`, `album`, `person`, `city`, `country`, `bbox`, `camera`, `lens`, `isoMin`/`isoMax`, `ratingMin`, `flag`, `tag`, `tagConfidenceMin`, `aestheticsMin`, `format`; plus `limit`, `offset`, `sort` | paged photo summaries: id, path, date, group, album, people, place, rating |
-| `get_photo` | `id` | everything the index holds for one photo, including face boxes and tag confidences |
+| `search_photos` | any of: `text`, `inImage`, `year`, `month`, `dateFrom`/`dateTo`, `group`, `album`, `person`, `city`, `country`, `bbox`, `camera`, `lens`, `isoMin`/`isoMax`, `ratingMin`, `flag`, `tag`, `tagConfidenceMin`, `aestheticsMin`, `format`, `hasFaces`, `hasGps`, `doubt`; plus `limit`, `offset`, `sort` | paged photo summaries: id, path, date, group, album, people, place, rating |
+| `get_photo` | `id` | everything the index holds for one photo, including face boxes, tag confidences, and — as their own fields — any `proposal` or `doubt` |
 | `get_image` | `id`, `maxEdge` (default 1024) | base64 image — **from a preview or a downscaled render, never the original** |
 | `list_people` | `q?`, `limit?` | named people with photo counts |
 | `list_albums` | `set?`, `year?` | album tree with group names, dates and counts |

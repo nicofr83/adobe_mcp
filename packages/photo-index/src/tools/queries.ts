@@ -25,6 +25,13 @@ export interface SearchArgs {
   format?: string;
   hasFaces?: boolean;
   hasGps?: boolean;
+  /**
+   * A reason from `photo_doubts`, or `any` for all of them, or `none` for the
+   * photographs nothing is holding up. Names the pass's own verdict, not the
+   * photograph — `hasGps: false` says the camera recorded no position, while
+   * `doubt: 'album-not-in-logbook'` says the logbook never named the place.
+   */
+  doubt?: string;
   limit?: number;
   offset?: number;
   sort?: 'date' | 'rating' | 'aesthetics' | 'path';
@@ -116,6 +123,17 @@ function buildClauses(args: SearchArgs): Clauses {
   }
   if (args.hasGps === true) where.push('p.latitude IS NOT NULL');
   if (args.hasGps === false) where.push('p.latitude IS NULL');
+
+  if (args.doubt === 'any') {
+    where.push('EXISTS (SELECT 1 FROM photo_doubts d WHERE d.photoId = p.id)');
+  } else if (args.doubt === 'none') {
+    where.push('NOT EXISTS (SELECT 1 FROM photo_doubts d WHERE d.photoId = p.id)');
+  } else if (args.doubt !== undefined) {
+    where.push(
+      'EXISTS (SELECT 1 FROM photo_doubts d WHERE d.photoId = p.id AND d.reason = @doubt)',
+    );
+    params['doubt'] = args.doubt;
+  }
 
   if (args.bbox !== undefined) {
     const [south, west, north, east] = args.bbox;
@@ -265,6 +283,15 @@ export function getPhoto(db: Database.Database, id: number): Record<string, unkn
     )
     .get(id);
 
+  // Beside the proposal, never inside the photograph. A doubt is an assertion
+  // about the pass — "the logbook never names this album" — and folding it into
+  // the photo's own fields would make it read as something the camera said.
+  const doubt = db
+    .prepare<[number], { albumPath: string; reason: string }>(
+      'SELECT albumPath, reason FROM photo_doubts WHERE photoId = ?',
+    )
+    .get(id);
+
   return {
     ...photo,
     people,
@@ -274,6 +301,7 @@ export function getPhoto(db: Database.Database, id: number): Record<string, unkn
     ...(proposal === undefined
       ? {}
       : { proposal: { ...proposal, evidence: JSON.parse(proposal.evidence) as string[] } }),
+    ...(doubt === undefined ? {} : { doubt }),
   };
 }
 

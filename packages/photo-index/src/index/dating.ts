@@ -58,3 +58,44 @@ export function loadProposals(datingPath: string): Map<string, Proposal> | null 
     db.close();
   }
 }
+
+/**
+ * Why a photograph has no proposal.
+ *
+ * An absent row in `photo_proposals` says nothing on its own — it reads the
+ * same whether the pass never reached the album, the logbook never named it, or
+ * the mentions were too thin to call a stay. The reason exists only inside the
+ * dating pass, at the moment the decision is taken, and this carries it through
+ * to the index so a reader can ask which photographs are in doubt and why.
+ */
+export interface Doubt {
+  readonly albumPath: string;
+  /** `not-a-stay` · `album-not-in-logbook` · `no-place-in-name` · `out-of-logbook-period`. */
+  readonly reason: string;
+}
+
+/**
+ * Reads the doubts, keyed by `cloudAssetId`, on the same terms as the proposals.
+ *
+ * A store written before `unresolved` existed is not a broken store: several
+ * runs of the dating pass predate the table, and a build must come through one
+ * of those with an empty map rather than an error.
+ */
+export function loadDoubts(datingPath: string): Map<string, Doubt> | null {
+  if (!fs.existsSync(datingPath)) return null;
+  const db = new Database(datingPath, { readonly: true, fileMustExist: true });
+  try {
+    const exists = db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'unresolved'")
+      .get();
+    const out = new Map<string, Doubt>();
+    if (exists === undefined) return out;
+    const rows = db
+      .prepare('SELECT photoId, albumPath, reason FROM unresolved')
+      .all() as { photoId: string; albumPath: string; reason: string }[];
+    for (const { photoId, ...rest } of rows) out.set(photoId, rest);
+    return out;
+  } finally {
+    db.close();
+  }
+}

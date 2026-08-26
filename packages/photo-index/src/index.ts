@@ -49,6 +49,14 @@ const searchShape = {
   format: z.string().optional(),
   hasFaces: z.boolean().optional(),
   hasGps: z.boolean().optional(),
+  doubt: z.enum([
+    'any', 'none',
+    'not-a-stay', 'album-not-in-logbook', 'no-place-in-name', 'out-of-logbook-period',
+  ]).optional().describe(
+    'Photographs the dating pass could not date, by the reason it gave. ' +
+    'About the pass, not the camera: hasGps false means no position was recorded, ' +
+    'doubt album-not-in-logbook means the logbook never names the place.',
+  ),
   limit: z.number().int().min(1).max(200).optional(),
   offset: z.number().int().min(0).optional(),
   sort: z.enum(['date', 'rating', 'aesthetics', 'path']).optional(),
