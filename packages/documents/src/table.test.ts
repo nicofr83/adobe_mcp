@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TABLE_PROMPT, normaliseHeader, parseTableReply } from './table.ts';
+import { TABLE_PROMPT, normaliseHeader, parseTableReply, parseTableYear } from './table.ts';
 
 describe('TABLE_PROMPT', () => {
   it('asks for the header row, because column order changes between pages', () => {
@@ -27,6 +27,15 @@ describe('normaliseHeader', () => {
 
   it('is insensitive to case, accents and spacing', () => {
     expect(normaliseHeader('  REMARQUE ')).toBe('remark');
+  });
+
+  it('reads a merged date-and-time heading as the date column', () => {
+    // Page 3 heads its table `Date Heure`, one column holding "9/7 13h20" and
+    // then "15h30" alone. Page 24 heads it plainly `Date`. Left unmapped, every
+    // row on page 3 came back dateless and all 20 of them were dropped.
+    expect(normaliseHeader('Date Heure')).toBe('date');
+    expect(normaliseHeader('Date/Heure')).toBe('date');
+    expect(normaliseHeader('Date - heure')).toBe('date');
     expect(normaliseHeader('Moteur ')).toBe('engine');
   });
 
@@ -138,5 +147,42 @@ describe('parseTableReply', () => {
       ],
     });
     expect(() => parseTableReply(reply)).toThrow(/row 1/u);
+  });
+});
+
+describe('parseTableReply, on a header it cannot anchor', () => {
+  it('refuses a table whose rows carry no date column, rather than returning none', () => {
+    // The silent version of this cost a real page: 20 rows read, no header
+    // mapped to `date`, every row dropped by toLogEntries, and the pass recorded
+    // as attempted so the page would never come back. A page that cannot be
+    // anchored in time must fail loudly and stay pending.
+    const reply = JSON.stringify({
+      columns: ['Jour', 'Position', 'Remarques'],
+      rows: [{ Jour: '9/7 13h20', Position: '14.25N 41.55W', Remarques: 'Départ' }],
+    });
+    expect(() => parseTableReply(reply)).toThrow(/no date column/u);
+  });
+
+  it('still accepts a page whose table is genuinely empty', () => {
+    const reply = JSON.stringify({ columns: ['Jour', 'Position'], rows: [] });
+    expect(parseTableReply(reply)).toEqual([]);
+  });
+});
+
+describe('parseTableYear', () => {
+  it('reads the year the page shows outside its table', () => {
+    // Page 3 writes "9/7" and "10/7" in the ruled column and nowhere writes the
+    // year in the table at all — it is on the Expo'98 sticker pasted above the
+    // binding. Without it every row on the page is undatable.
+    expect(parseTableYear(JSON.stringify({ year: 1998, columns: [], rows: [] }))).toBe(1998);
+  });
+
+  it('is null when the page shows no year, rather than guessing one', () => {
+    expect(parseTableYear(JSON.stringify({ columns: [], rows: [] }))).toBeNull();
+    expect(parseTableYear(JSON.stringify({ year: null, columns: [], rows: [] }))).toBeNull();
+  });
+
+  it('refuses a year outside the voyage, which is a misread and not a date', () => {
+    expect(parseTableYear(JSON.stringify({ year: 1898, columns: [], rows: [] }))).toBeNull();
   });
 });

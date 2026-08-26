@@ -47,6 +47,36 @@ const spy = (reply: string): { client: VisionClient; seen: { effort?: string }[]
   return { seen, client: { send: async (r) => { seen.push(r); return reply; } } };
 };
 
+describe('a table page that cannot be dated', () => {
+  it('fails the page instead of recording it read-and-empty', async () => {
+    // 20 rows read off page 3, no year anywhere in the reply, every row dropped
+    // downstream. Recorded as an attempted pass, the page would never come back
+    // — read once, paid for once, lost silently.
+    const reply = JSON.stringify({
+      columns: ['Date Heure', 'Position', 'Remarques'],
+      rows: [{ 'Date Heure': '9/7 13h20', Position: 'Port Alcantara', Remarques: 'Départ' }],
+    });
+    const outcome = await transcribeOne(db, pendingPages(db, 'table')[0]!, {
+      mode: 'table', client: client(reply), imagesRoot,
+    });
+    expect(outcome.error).toMatch(/none could be dated/u);
+    expect(pendingPages(db, 'table').map((p) => p.id)).toContain('logbook/p001');
+  });
+
+  it('dates the page from the year the model read elsewhere on it', async () => {
+    const reply = JSON.stringify({
+      year: 1998,
+      columns: ['Date Heure', 'Position', 'Remarques'],
+      rows: [{ 'Date Heure': '9/7 13h20', Position: '14.25N 41.55W', Remarques: 'Départ' }],
+    });
+    const outcome = await transcribeOne(db, pendingPages(db, 'table')[0]!, {
+      mode: 'table', client: client(reply), imagesRoot,
+    });
+    expect(outcome).toMatchObject({ stored: 1 });
+    expect(db.prepare('SELECT date FROM log_entries').get()).toEqual({ date: '1998-07-09' });
+  });
+});
+
 describe('effort per mode', () => {
   it('buys less thinking for the ruled table, where medium reads it just as well', async () => {
     // Measured on logbook p024: default effort spent 10 177 thinking tokens and

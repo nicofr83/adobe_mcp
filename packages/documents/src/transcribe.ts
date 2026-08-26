@@ -4,7 +4,7 @@ import { checkRun, type Flag } from './plausibility.ts';
 import { putLogEntry, refreshPageSpan, toLogEntries } from './logbook.ts';
 import { PROSE_PROMPT, parseProseReply } from './prose.ts';
 import { putPassage } from './store.ts';
-import { TABLE_PROMPT, parseTableReply } from './table.ts';
+import { TABLE_PROMPT, parseTableReply, parseTableYear } from './table.ts';
 import { transcribePage, type Effort, type VisionClient } from './vision.ts';
 
 export type Mode = 'prose' | 'table';
@@ -165,8 +165,20 @@ function storeTable(db: Database.Database, page: PendingPage, reply: string): Pa
   const rows = parseTableReply(reply);
   // toLogEntries, not a row-by-row map: the date is written once per day and
   // every row below it carries only a time, so it must be carried forward across
-  // the page. Page 24 has 26 fixes and 2 fully-dated cells.
-  const entries = toLogEntries(rows, page.id);
+  // the page. Page 24 has 26 fixes and 2 fully-dated cells. The year is often
+  // written nowhere in the table — page 3 carries it on a pasted Expo'98
+  // sticker — so the model reports it separately and it is used as a fallback.
+  const entries = toLogEntries(rows, page.id, parseTableYear(reply));
+
+  // Rows read but none datable. Storing that as a pass would record the page as
+  // read-and-empty and never offer it again, losing 20 transcribed lines that
+  // were paid for. Throwing leaves the page pending for the next run.
+  if (rows.length > 0 && entries.length === 0) {
+    throw new Error(
+      `${rows.length} rows read but none could be dated — no year on the page, ` +
+      'and none in the reply',
+    );
+  }
 
   const run = db.transaction(() => {
     // Same reason as the prose path: ids are `<pageId>/<seq>`, so a re-run that

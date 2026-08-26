@@ -16,10 +16,15 @@ One object per ruled line, keyed by those exact headings. Rules:
    "14.43.9N 43.56W". Do not convert them.
 3. Transcribe dates and times exactly as written: "4/12/99 0:00", "11.8.98".
 4. Where you cannot read a cell, write [illisible]. Never guess a digit.
+5. Many pages write only day and month in the ruled column. If the YEAR appears
+   anywhere on the page — in the table, in the notes above it, on a pasted
+   calendar page, ticket or sticker — report it as "year". Report it only if you
+   can actually see it. If you cannot, use null: a wrong year is worse than none.
 
 Reply with JSON and nothing else:
 
-{"columns": ["Date", "Vent", "Cap", "Baro", "Loc", "Moteur", "Position", "Remarques"],
+{"year": 1999,
+ "columns": ["Date", "Vent", "Cap", "Baro", "Loc", "Moteur", "Position", "Remarques"],
  "rows": [{"Date": "4/12/99 0:00", "Vent": "E 7", "...": "..."}]}`;
 
 export interface TableRow {
@@ -46,7 +51,13 @@ export function normaliseHeader(header: string): keyof TableRow | null {
     .replace(/[̀-ͯ]/gu, '')
     .toLowerCase()
     .trim();
-  return HEADERS[key] ?? null;
+  const exact = HEADERS[key];
+  if (exact !== undefined) return exact;
+  // Some pages merge the two into one ruled column — `Date Heure`, `Date/Heure`
+  // — holding "9/7 13h20" on the first line of a day and "15h30" on the rest.
+  // parseLogDate already reads both shapes, so the column is the date column.
+  if (/^date\b/u.test(key)) return 'date';
+  return null;
 }
 
 function unfence(reply: string): string {
@@ -86,6 +97,29 @@ const num = (v: string | null): number | null => {
  * and Loc. A fixed column map would record a heading of 1016 and a barometer of
  * 273 without complaining, which is why the header travels with the reply.
  */
+/** The voyage. A year outside it is a misreading, not a date. */
+const FIRST_YEAR = 1998;
+const LAST_YEAR = 2003;
+
+/**
+ * The year the page shows outside its ruled table, or null.
+ *
+ * Page 3 writes `9/7` and `10/7` and never writes a year in the table at all —
+ * it is on the Expo'98 sticker pasted above the binding. Without it every row
+ * on the page is undatable, and the page was silently read and thrown away.
+ */
+export function parseTableYear(reply: string): number | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(unfence(reply));
+  } catch {
+    return null;
+  }
+  const year = (raw as { year?: unknown }).year;
+  if (typeof year !== 'number' || !Number.isInteger(year)) return null;
+  return year >= FIRST_YEAR && year <= LAST_YEAR ? year : null;
+}
+
 export function parseTableReply(reply: string): TableRow[] {
   let raw: unknown;
   try {
@@ -101,6 +135,14 @@ export function parseTableReply(reply: string): TableRow[] {
   for (const c of obj.columns.map(String)) {
     const field = normaliseHeader(c);
     if (field !== null) mapping.set(c, field);
+  }
+
+  // Every row is anchored in time by its date, directly or by inheriting the
+  // line above. With no date column there is nothing to inherit from, so all
+  // rows would be dropped downstream and the page recorded as read-and-empty —
+  // paid for, silently lost, never retried. Fail while it can still be retried.
+  if (obj.rows.length > 0 && ![...mapping.values()].includes('date')) {
+    throw new Error(`reply has no date column: ${obj.columns.map(String).join(' | ')}`);
   }
 
   const out: TableRow[] = [];

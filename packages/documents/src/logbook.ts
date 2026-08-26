@@ -229,8 +229,15 @@ export function toLogEntry(
  * a time, so a row-at-a-time parser drops most of the logbook. Page 24 has 26
  * fixes and 2 fully-dated cells.
  */
-export function toLogEntries(rows: readonly TableRow[], pageId: string): LogEntryRow[] {
-  const year = pageYear(rows);
+export function toLogEntries(
+  rows: readonly TableRow[],
+  pageId: string,
+  yearHint: number | null = null,
+): LogEntryRow[] {
+  // A year written in the table itself wins: it is on the ruled line being read,
+  // while the hint comes from elsewhere on the page and could belong to a pasted
+  // ticket from another season.
+  const year = pageYear(rows) ?? yearHint;
   const out: LogEntryRow[] = [];
   let lastDate: string | null = null;
   rows.forEach((row, i) => {

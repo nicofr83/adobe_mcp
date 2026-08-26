@@ -307,3 +307,30 @@ describe('refreshPageSpan', () => {
     }
   });
 });
+
+describe('toLogEntries, on a page that never writes its year', () => {
+  const rows = [
+    { date: '9/7 13h20', time: null, heading: 'W', wind: 'NW 4', baro: 1020, engine: 2536.1,
+      position: 'Port Alcantara.', remark: 'Départ Lisbonne - Ecluse.' },
+    { date: '15h30', time: null, heading: 'E', wind: 'NW 25', baro: 1018, engine: 2537,
+      position: '5 mls Sud vaisselles', remark: '6 tours genois + 1 ris' },
+  ];
+
+  it('drops every row when nothing supplies the year', () => {
+    // Not a regression to fix in place: with no year there is no date, and
+    // inventing one would be worse than dropping the row.
+    expect(toLogEntries(rows, 'logbook/p003')).toHaveLength(0);
+  });
+
+  it('dates the page from a year read elsewhere on it', () => {
+    const entries = toLogEntries(rows, 'logbook/p003', 1998);
+    expect(entries).toHaveLength(2);
+    expect(entries[0]?.date).toBe('1998-07-09');
+    expect(entries[1]?.date).toBe('1998-07-09');
+  });
+
+  it('prefers a year written in the table itself over the hint', () => {
+    const dated = [{ ...rows[0]!, date: '9/7/99 13h20' }];
+    expect(toLogEntries(dated, 'logbook/p003', 1998)[0]?.date).toBe('1999-07-09');
+  });
+});
