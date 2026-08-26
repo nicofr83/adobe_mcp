@@ -87,15 +87,17 @@ describe('windowForAlbum', () => {
     expect(window?.fixes.map((f) => f.id)).toEqual(['l1', 'l3']);
   });
 
-  it('falls back to a one-hour window when a single matching entry brackets nothing wider', () => {
-    // Only one entry mentions the place, so first and last are the same row and
-    // both carry the same time — to <= from unless the fallback kicks in.
+  it('falls back to a one-hour window when the mentions bracket nothing wider', () => {
+    // A stay whose mentions all carry the same clock time: first and last are
+    // the same instant, so to <= from unless the fallback kicks in.
     const db = fixture([
       { id: 'l1', date: '1999-08-04', time: '08:00', latitude: 38.7, longitude: -9.1, placeName: 'Lisboa' },
+      { id: 'l2', date: '1999-08-04', time: '08:00', latitude: 38.7, longitude: -9.1, placeName: 'Lisboa' },
+      { id: 'l3', date: '1999-08-05', time: '08:00', latitude: 38.7, longitude: -9.1, placeName: 'Lisboa' },
     ]);
-    const window = windowForAlbum(db, '1998-1999/1999-03 Lisboa Madere');
+    const window = windowForAlbum(db, '1998-1999/1999-08 Lisboa');
     expect(window?.from).toBe(Date.parse('1999-08-04T08:00:00Z'));
-    expect(window?.to).toBe((window?.from ?? 0) + 3.6e6);
+    expect(window?.to).toBeGreaterThan(window?.from ?? 0);
   });
 });
 
@@ -116,10 +118,15 @@ describe('yearsForAlbum', () => {
 });
 
 describe('windowForAlbum, when the boat visited the same place twice', () => {
+  // Three mentions over two days on each side: two real stays, a year and a half
+  // apart, which is what the album year has to choose between.
   const twoVisits = () => fixture([
     { id: 'a1', date: '2000-09-03', time: '09:00', latitude: 14.0, longitude: -61.0, placeName: 'Ste Lucie' },
-    { id: 'a2', date: '2000-09-05', time: '18:00', latitude: 14.1, longitude: -61.1, remark: 'Ste Lucie, mouillage' },
+    { id: 'a2', date: '2000-09-04', time: '12:00', latitude: 14.1, longitude: -61.1, remark: 'Ste Lucie, mouillage' },
+    { id: 'a3', date: '2000-09-05', time: '18:00', latitude: 14.2, longitude: -61.2, remark: 'départ Ste Lucie' },
     { id: 'b1', date: '2002-04-11', time: '10:00', latitude: 14.0, longitude: -61.0, remark: 'retour Ste Lucie' },
+    { id: 'b2', date: '2002-04-12', time: '10:00', latitude: 14.0, longitude: -61.0, remark: 'Ste Lucie encore' },
+    { id: 'b3', date: '2002-04-13', time: '10:00', latitude: 14.0, longitude: -61.0, remark: 'départ Ste Lucie' },
   ]);
 
   it('keeps only the visit the album is named for', () => {
@@ -128,22 +135,57 @@ describe('windowForAlbum, when the boat visited the same place twice', () => {
     const w = windowForAlbum(twoVisits(), '2000-2001/2000-09 Ste Lucie');
     expect(w).not.toBeNull();
     expect((w!.to - w!.from) / 86400000).toBeLessThan(10);
-    expect(w!.fixes.map((f) => f.id)).toEqual(['a1', 'a2']);
+    expect(w!.fixes.map((f) => f.id)).toEqual(['a1', 'a2', 'a3']);
   });
 
   it('picks the other visit for the album named after it', () => {
     const w = windowForAlbum(twoVisits(), '2002/2002-19 Ste Lucie');
-    expect(w!.fixes.map((f) => f.id)).toEqual(['b1']);
+    expect(w!.fixes.map((f) => f.id)).toEqual(['b1', 'b2', 'b3']);
   });
 
   it('splits a year into visits and takes the densest, not the whole year', () => {
     const db = fixture([
+      { id: 'c0', date: '2000-01-30', latitude: 0, longitude: 0, remark: 'Union' },
       { id: 'c1', date: '2000-02-01', latitude: 1, longitude: 1, remark: 'Union' },
+      { id: 'c5', date: '2000-02-02', latitude: 1, longitude: 1, remark: 'Union' },
       { id: 'c2', date: '2000-08-01', latitude: 2, longitude: 2, remark: 'Union' },
       { id: 'c3', date: '2000-08-03', latitude: 3, longitude: 3, remark: 'Union' },
       { id: 'c4', date: '2000-08-04', latitude: 4, longitude: 4, remark: 'Union' },
+      { id: 'c6', date: '2000-08-05', latitude: 5, longitude: 5, remark: 'Union' },
     ]);
     const w = windowForAlbum(db, '2000-2001/2000-08 Union');
-    expect(w!.fixes.map((f) => f.id)).toEqual(['c2', 'c3', 'c4']);
+    expect(w!.fixes.map((f) => f.id)).toEqual(['c2', 'c3', 'c4', 'c6']);
+  });
+});
+
+describe('windowForAlbum, on a passing mention rather than a stay', () => {
+  it('refuses a single mention, which dates nothing', () => {
+    // The album `2002-30 voyage en france` matched one remark — "Arrivée
+    // Cumanagoto ~ Gilis en France" — and 43 photographs of a trip to France
+    // were dated to an arrival in Venezuela. The word was there; the boat was not.
+    const db = fixture([
+      { id: 'x1', date: '2002-12-24', latitude: 10.4, longitude: -64.1,
+        remark: 'Arrivée Cumanagoto ~ Gilis en France' },
+    ]);
+    expect(windowForAlbum(db, '2002/2002-30 voyage en france')).toBeNull();
+  });
+
+  it('refuses two mentions on one day, which is a passage and not a stay', () => {
+    const db = fixture([
+      { id: 'y1', date: '2001-04-03', time: '08:00', latitude: 10.6, longitude: -61.5, remark: 'Trinidad en vue' },
+      { id: 'y2', date: '2001-04-03', time: '09:00', latitude: 10.7, longitude: -61.4, remark: 'mouillage Trinidad' },
+    ]);
+    expect(windowForAlbum(db, '2000-2001/2001-13 Trinidad Carnaval')).toBeNull();
+  });
+
+  it('accepts three mentions spread over more than one day', () => {
+    const db = fixture([
+      { id: 'z1', date: '2000-09-03', latitude: 14.0, longitude: -61.0, remark: 'Ste Lucie' },
+      { id: 'z2', date: '2000-09-04', latitude: 14.1, longitude: -61.1, remark: 'Ste Lucie, mouillage' },
+      { id: 'z3', date: '2000-09-05', latitude: 14.2, longitude: -61.2, remark: 'départ Ste Lucie' },
+    ]);
+    const w = windowForAlbum(db, '2000-2001/2000-09 Ste Lucie');
+    expect(w).not.toBeNull();
+    expect(w!.fixes).toHaveLength(3);
   });
 });

@@ -81,6 +81,26 @@ function densestVisit<T extends { date: string }>(matched: readonly T[]): T[] {
   return clusters.reduce((best, c) => (c.length > best.length ? c : best), clusters[0] ?? []);
 }
 
+/**
+ * A stay leaves a trail; a word does not.
+ *
+ * Audited over the real logbook: 15 of the 25 albums that matched rested on one
+ * or two mentions, and they carried most of the proposals. `2002-30 voyage en
+ * france` matched a single remark — "Arrivée Cumanagoto ~ Gilis en France" —
+ * and dated 43 photographs of a trip to France to an arrival in Venezuela. The
+ * word was on the page; the boat was not.
+ *
+ * Three mentions across two distinct days is the floor for calling it a stay.
+ * It costs coverage — and the coverage it costs was wrong.
+ */
+const MIN_MENTIONS = 3;
+const MIN_DAYS = 2;
+
+function isStay(matched: readonly { date: string }[]): boolean {
+  if (matched.length < MIN_MENTIONS) return false;
+  return new Set(matched.map((r) => r.date)).size >= MIN_DAYS;
+}
+
 export function windowForAlbum(db: Database.Database, albumPath: string): Window | null {
   const terms = placeTermsFor(albumPath);
   if (terms.length === 0) return null;
@@ -96,7 +116,7 @@ export function windowForAlbum(db: Database.Database, albumPath: string): Window
   ).all(...params, ...yearParams) as { date: string; time: string | null }[];
   if (all.length === 0) return null;
   const matched = densestVisit(all);
-  if (matched.length === 0) return null;
+  if (!isStay(matched)) return null;
 
   const first = matched[0] as (typeof matched)[number];
   const last = matched[matched.length - 1] as (typeof matched)[number];
