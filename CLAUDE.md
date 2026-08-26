@@ -17,6 +17,7 @@ CLAUDE.md            this file — project context, kept current
 .claude/skills/      project skills — `sqlite` maps the four stores and their joins
 mcp_spec.md          MCP server specification
 frontend_spec.md     the interface over the proposals and the doubts — not started
+docs/sqlite.md       the four derived stores, what each table holds — keep current
 content_index_spec.md  visual content layer specification
 packages/
   photo-index/       phases 2-3 — the photo index and its MCP server
@@ -363,6 +364,12 @@ not a drive failing.
 Update on every phase transition and whenever a measured number above stops
 being true. Numbers here carry a measurement date; stale numbers are worse than
 no numbers.
+
+**A schema change updates `docs/sqlite.md` in the same commit.** A new table, a
+new column a reader would look for, a table that stops being written — all of
+them. The `sqlite` skill in `.claude/skills/` repeats the column lists for
+querying and moves with it. A map that lags the thing it maps is worse than no
+map, because it is trusted.
 
 ## Status
 
