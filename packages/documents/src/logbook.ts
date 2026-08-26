@@ -104,6 +104,36 @@ function parseTime(raw: string): string | null {
   return `${String(h).padStart(2, '0')}:${m[2] as string}`;
 }
 
+/**
+ * The day written at the end of the remark column.
+ *
+ * On ten pages the Date cell holds nothing but a clock and the day is at the far
+ * right of the remark, after the entry it belongs to: `Depart Cubagua -   18-6`,
+ * `Départ Coche  22/8`, `moteur démarre   le 15-7`. Not reading it left 389
+ * entries on 20 pages whose span ran past thirty days, and 399 on 26 dates
+ * carrying ten entries or more — two fifths of the book collapsed onto a handful
+ * of days, the Turks and Caicos passage among them.
+ *
+ * **A dash or a slash, never a point.** The book writes clock times and readings
+ * with a point, and every dot-joined pair at the end of a remark is one of those
+ * — `écouté à 6.15`, `après 7.1 FR. 5.8`, `12.40 : 14.10 41.00`. Every dash or
+ * slash pair is a day: 35 of them across the book, and not one exception either
+ * way. The separator is the whole guard, and it costs nothing to keep.
+ *
+ * **Only at the very end.** `Hugo nauséeux 21-3 et vomissements` carries a real
+ * day and is not read, because reading it means trusting any dash-joined pair
+ * anywhere in free prose. The end of the line is where the writer put the date.
+ */
+export function dayFromRemark(remark: string | null, year: number | null): string | null {
+  if (remark === null || year === null) return null;
+  const m = /(?:^|[\s\-–])(?:le\s+)?(\d{1,2})[/-](\d{1,2})\s*$/u.exec(remark);
+  if (m === null) return null;
+  const day = Number(m[1]);
+  const month = Number(m[2]);
+  if (!isVoyageDate(day, month, year)) return null;
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
 export interface DateContext {
   /** The last full date resolved on this page, ISO. Carried into bare-time rows. */
   readonly lastDate: string | null;
@@ -255,7 +285,12 @@ export function toLogEntry(
   // it. Page 47 needs the middle one — every ruled cell on it is a time, and
   // inheriting the day above would date a January line to the previous December.
   const written = parseLogDate(text, { lastDate: null, year: context.year });
+  // Second, above dateISO and above the day above: the remark is on the ruled
+  // line being read, while dateISO is the model's reading of something written
+  // elsewhere on the page. Only consulted when the Date cell yields no day.
+  const marked = written !== null ? null : dayFromRemark(row.remark, context.year);
   const parsed = written
+    ?? (marked === null ? null : { date: marked, time: parseTime(text) })
     ?? (row.dateISO === null ? parseLogDate(text, context) : { date: row.dateISO, time: parseTime(text) });
   if (parsed === null) return null;
 

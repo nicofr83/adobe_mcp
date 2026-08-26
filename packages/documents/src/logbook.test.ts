@@ -480,3 +480,66 @@ describe('dropOutlierFixes', () => {
     }
   });
 });
+
+describe('the day written at the end of the remark', () => {
+  // 389 entries sat on 20 pages whose span ran past 30 days, and 399 on 26 dates
+  // carrying ten entries or more — two fifths of the book collapsed onto a
+  // handful of days. The day is there, at the end of the remark column, where
+  // the parser was not looking: `Depart Cubagua -   18-6`.
+  const ctx = { lastDate: '2001-06-15', year: 2001 };
+
+  it('reads a day and month joined by a dash', () => {
+    expect(toLogEntry({ ...EMPTY, date: '9.45', remark: 'Depart Cubagua -   18-6' },
+      'logbook/p042', 3, ctx)?.date).toBe('2001-06-18');
+  });
+
+  it('reads a day and month joined by a slash', () => {
+    expect(toLogEntry({ ...EMPTY, date: '7.30', remark: 'Depart Cubagua  7/8' },
+      'logbook/p043', 3, ctx)?.date).toBe('2001-08-07');
+  });
+
+  it('reads the day the writer introduced with `le`', () => {
+    expect(toLogEntry({ ...EMPTY, date: '11/45', remark: 'Depart Cumanagoto - moteur démarre   le 15-7' },
+      'logbook/p042', 15, ctx)?.date).toBe('2001-07-15');
+  });
+
+  it('refuses a pair joined by a point, which is a time or a measurement', () => {
+    // The book writes clock times and readings with a point and days with a
+    // dash or a slash. Every dot-joined pair at the end of a remark is one of
+    // those — `écouté à 6.15`, `après 7.1 FR. 5.8`, `12.40 : 14.10 41.00` —
+    // and every dash or slash pair is a day. 35 real markers, no exception.
+    expect(toLogEntry({ ...EMPTY, date: '5.45', remark: 'PAN PAN de Disney Magic - écouté à 6.15' },
+      'logbook/p049', 3, ctx)?.date).toBe('2001-06-15');
+    expect(toLogEntry({ ...EMPTY, date: '10.45', remark: 'Départ Anse Arlet, après 7.1 FR. 5.8' },
+      'logbook/p035', 11, ctx)?.date).toBe('2001-06-15');
+  });
+
+  it('refuses a month the calendar does not have', () => {
+    // `13-13` is on page 49, and it is not a day of the thirteenth month.
+    expect(toLogEntry({ ...EMPTY, date: '16:30', remark: 'Douche sur le jupe. temps superbe   13-13' },
+      'logbook/p049', 1, ctx)?.date).toBe('2001-06-15');
+  });
+
+  it('reads only a marker at the very end, not a figure inside the sentence', () => {
+    // `Hugo nauséeux 21-3 et vomissements` carries a real day, and reading it
+    // would mean trusting any dash-joined pair anywhere in free prose. The end
+    // of the line is where the writer put the date, and where it stays legible.
+    expect(toLogEntry({ ...EMPTY, date: '8.20', remark: 'Départ Six hill Cap - Hugo nauséeux 21-3 et vomissements.' },
+      'logbook/p049', 11, ctx)?.date).toBe('2001-06-15');
+  });
+
+  it('lets the day the cell writes win over the one the remark ends with', () => {
+    expect(toLogEntry({ ...EMPTY, date: '18/1 12.00', remark: 'Depart Pierre Carenel  2-7' },
+      'logbook/p042', 13, ctx)?.date).toBe('2001-01-18');
+  });
+
+  it('carries the marker forward to the lines below it', () => {
+    const rows = [
+      { ...EMPTY, date: '9.45', remark: 'Depart Cubagua -   18-6' },
+      { ...EMPTY, date: '14h53', remark: 'Arrivée Porlamar. Margarita' },
+      { ...EMPTY, date: '7h30', remark: 'Depart Porlamar. Margarita   21-6' },
+    ];
+    expect(toLogEntries(rows, 'logbook/p042', 2001, '2001-06-15').map((e) => e.date))
+      .toEqual(['2001-06-18', '2001-06-18', '2001-06-21']);
+  });
+});

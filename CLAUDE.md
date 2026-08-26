@@ -237,15 +237,33 @@ recovered their real spans: p034 now covers five days, p049 **all 19 rows on
 2002-03-13**, which is the Turks and Caicos passage in **March 2002**, exactly
 where its `21-3` marker put it.
 
-Two faults remain and are not this one:
+### The day at the end of the remark — read since 2026-08-26
 
-- **The day and month are sometimes written at the end of the remark column** —
-  `15-6`, `18-6`, `21-6`, `2-7` on p042, `14-3` and `21-3` on p049 — and the
-  parser reads none of them, so a page collapses onto its first day. 20 pages
-  still span more than 30 days.
-- **Page 27's own December cells** (`19/12`, `21/12`, `23/12`, `24/12`) sit among
-  January rows on a page that is the Atlantic landfall at Guadeloupe. Whether
-  they are misread or genuinely out of order needs eyes on the scan, not code.
+On ten pages the Date cell holds only a clock and the day is at the far right of
+the remark: `Depart Cubagua -   18-6`, `Départ Coche  22/8`, `le 15-7`. Not
+reading it collapsed two fifths of the book — 399 entries on 26 dates carrying
+ten or more.
+
+**A dash or a slash, never a point.** The book writes clock times and readings
+with a point, and every dot-joined pair at the end of a remark is one of those:
+`écouté à 6.15`, `après 7.1 FR. 5.8`, `12.40 : 14.10 41.00`. Every dash or slash
+pair is a day — 35 across the book, no exception either way. The separator is
+the whole guard.
+
+Only a marker at the very end is read. `Hugo nauséeux 21-3 et vomissements`
+carries a real day and is left alone, because reading it means trusting any
+dash-joined pair in free prose.
+
+After reparse: the ten-or-more buckets fall from 399 entries to 326, and the
+pages recover their days — p043 runs 26 July to 21 August over six of them, p040
+three, p049 two where it had one.
+
+One fault remains, and it is a different one: **21 pages span more than 30 days,
+some a full year** — p019 exactly 365, p028 361, p027 354. That is a single Date
+cell with a wrong month or year on an otherwise coherent page, not a missing
+marker. Page 27's December cells (`19/12`, `21/12`, `23/12`, `24/12`) sit among
+January rows on the page of the Atlantic landfall at Guadeloupe; whether they
+are misread or genuinely out of order needs eyes on the scan, not code.
 
 1999-12-05 carries 47 entries and that one looks real: two consecutive pages of
 the Atlantic crossing, half-hourly fixes.
