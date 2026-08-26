@@ -2533,7 +2533,18 @@ export function refreshPageSpan(db: Database.Database, pageId: string): void {
     `SELECT date, time, latitude, longitude FROM log_entries
       WHERE pageId = ? ORDER BY date, coalesce(time, '00:00'), seq`,
   ).all(pageId) as { date: string; time: string | null; latitude: number | null; longitude: number | null }[];
-  if (rows.length === 0) return;
+  // A page whose entries have all gone — a re-transcription that read the page
+  // as blank, or a correction that emptied it — must lose its span too. Leaving
+  // the old values would keep the page answering "which pages cover the arrival
+  // at Madeira" with fixes that are no longer on it, which is the same stale
+  // span the delete-then-rewrite exists to prevent, at the limit case of zero.
+  if (rows.length === 0) {
+    db.prepare(
+      `UPDATE pages SET startAt = NULL, endAt = NULL, startLat = NULL, startLon = NULL,
+        endLat = NULL, endLon = NULL WHERE id = ?`,
+    ).run(pageId);
+    return;
+  }
 
   const stamp = (r: { date: string; time: string | null }): string =>
     r.time === null ? r.date : `${r.date}T${r.time}`;
@@ -2577,6 +2588,19 @@ expand into the voyage: 99 is 1999, 02 is 2002."
 ---
 
 ### Task 11: The transcription pass
+
+**What the pass costs, measured against the real store (2026-08-26).** 155 page
+images (logbook 52 at ~1.25 MP, `ma vie` 103 at ~1.03 MP), each sent twice —
+once as `transcribe` (prose), once as `parse-log` (table), because
+`pendingPages` filters by mode and not by document. At `claude-opus-5`
+($5 / $25 per MTok) an image costs about pixels/750 tokens, so ~1.4 k in per
+page plus a ~1 k prose or ~1.6 k table prompt, and output is the transcription
+plus adaptive thinking, which is on by default and billed as output. That puts a
+call between $0.05 and $0.08 and **the whole pass around $20**, worst case $35.
+
+`parse-log` over the 103 `ma vie` pages is ~$8 of that and can only return zero
+rows — the ruled table is in the logbook alone. Passing `--page` or narrowing
+`pendingPages` to `documentId = 'logbook'` for the table mode saves it.
 
 **Files:**
 - Create: `packages/documents/src/transcribe.ts`

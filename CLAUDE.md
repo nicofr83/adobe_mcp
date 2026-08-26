@@ -208,3 +208,26 @@ no numbers.
   The corpus is **immutable** — exported photos are never edited or removed, the
   only change is new photos appearing under `originals/_root/*`. That is what
   makes `sha256` the right key and every derived signal a one-shot.
+
+- Phase 4 (corpus and dating) — **stage 1 code complete, the transcription pass
+  not yet run.** Specified in
+  `docs/superpowers/specs/2026-08-25-corpus-and-dating-design.md`, plan in
+  `docs/superpowers/plans/2026-08-25-corpus-and-dating.md`.
+  `packages/documents` extracts the two scanned notebooks into `work/documents.db`
+  (logbook 52 pages, `ma vie` 103) and ingests the six 1999 web narratives
+  (280 passages, done). `packages/dating` brackets an album against the logbook
+  and proposes a date and position for the **1 013 photos of 1998-2003** that
+  have neither — writing to `work/dating.db`, never into `mcp-index.db`.
+
+  **Blocked on one paid step**: `log_entries` is empty because
+  `npm run transcribe` / `npm run parse-log` have never been run against the real
+  store, so `propose-dates` fails with `no such table: log_entries`. The pass
+  sends 155 page images to `claude-opus-5`, twice each (prose, then table) —
+  order **$20**, see the estimate in the plan's Task 11.
+
+  Two parsing traps, both found by reading real pages: positions are
+  degrees-and-minutes (`14.43.9N` is 14°43.9′), and **the table's column order
+  changes between pages**, so the header is read per page.
+
+  Hand-authored corrections live in `data/annotations/*.jsonl`, tracked in git.
+  It is the only irreplaceable directory in the repository.

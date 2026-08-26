@@ -122,6 +122,15 @@ Both source catalogs are opened **read-only** and through SQLite's online backup
 never directly: Lightroom and Lightroom Classic hold them in WAL mode while running,
 and a plain read can see a torn database.
 
+### The dating store
+
+`work/dating.db` holds *proposals*, never facts: a date and position inferred
+for a photograph from the ship's logbook, with the log entries that produced it
+and the width of the bracket that bounds its error. `build-index` reads it
+through a read-only handle exactly as it reads the content store, and never
+writes into it. A proposed date must never become indistinguishable from an EXIF
+reading.
+
 ## Tools
 
 | Tool | Arguments | Returns |
