@@ -58,16 +58,17 @@ describe('placeTermsFor', () => {
 });
 
 describe('windowForAlbum', () => {
-  it('returns null for an album with no place in its name, without touching the db', () => {
+  it('names the reason for an album with no place in its name, without touching the db', () => {
     const db = fixture([]);
-    expect(windowForAlbum(db, '1998-1999/1999')).toBeNull();
+    expect(windowForAlbum(db, '1998-1999/1999')).toEqual({ window: null, reason: 'no-place-in-name' });
   });
 
-  it('returns null when no log entry mentions the album\'s place', () => {
+  it('names the reason when no log entry mentions the album\'s place', () => {
     const db = fixture([
       { id: 'l1', date: '1999-08-04', latitude: 38.7, longitude: -9.1, remark: 'Departed Faial' },
     ]);
-    expect(windowForAlbum(db, '1998-1999/1999-03 Lisboa Madere')).toBeNull();
+    expect(windowForAlbum(db, '1998-1999/1999-03 Lisboa Madere'))
+      .toEqual({ window: null, reason: 'album-not-in-logbook' });
   });
 
   it('brackets the window between the first and last matching entry, and excludes entries with no coordinate from the fixes', () => {
@@ -80,7 +81,7 @@ describe('windowForAlbum', () => {
       // Outside the matched span entirely — not a fix even though it has a coordinate.
       { id: 'l4', date: '1999-08-20', latitude: 40.0, longitude: -8.0, remark: 'Somewhere else' },
     ]);
-    const window = windowForAlbum(db, '1998-1999/1999-03 Lisboa Madere');
+    const { window } = windowForAlbum(db, '1998-1999/1999-03 Lisboa Madere');
     expect(window).not.toBeNull();
     expect(window?.from).toBe(Date.parse('1999-08-04T08:00:00Z'));
     expect(window?.to).toBe(Date.parse('1999-08-08T18:00:00Z'));
@@ -95,7 +96,7 @@ describe('windowForAlbum', () => {
       { id: 'l2', date: '1999-08-04', time: '08:00', latitude: 38.7, longitude: -9.1, placeName: 'Lisboa' },
       { id: 'l3', date: '1999-08-05', time: '08:00', latitude: 38.7, longitude: -9.1, placeName: 'Lisboa' },
     ]);
-    const window = windowForAlbum(db, '1998-1999/1999-08 Lisboa');
+    const { window } = windowForAlbum(db, '1998-1999/1999-08 Lisboa');
     expect(window?.from).toBe(Date.parse('1999-08-04T08:00:00Z'));
     expect(window?.to).toBeGreaterThan(window?.from ?? 0);
   });
@@ -132,14 +133,14 @@ describe('windowForAlbum, when the boat visited the same place twice', () => {
   it('keeps only the visit the album is named for', () => {
     // Min-to-max over both visits spanned 1 588 days on the real data. A photo
     // placed anywhere inside four years is not dated at all.
-    const w = windowForAlbum(twoVisits(), '2000-2001/2000-09 Ste Lucie');
+    const { window: w } = windowForAlbum(twoVisits(), '2000-2001/2000-09 Ste Lucie');
     expect(w).not.toBeNull();
     expect((w!.to - w!.from) / 86400000).toBeLessThan(10);
     expect(w!.fixes.map((f) => f.id)).toEqual(['a1', 'a2', 'a3']);
   });
 
   it('picks the other visit for the album named after it', () => {
-    const w = windowForAlbum(twoVisits(), '2002/2002-19 Ste Lucie');
+    const { window: w } = windowForAlbum(twoVisits(), '2002/2002-19 Ste Lucie');
     expect(w!.fixes.map((f) => f.id)).toEqual(['b1', 'b2', 'b3']);
   });
 
@@ -153,13 +154,13 @@ describe('windowForAlbum, when the boat visited the same place twice', () => {
       { id: 'c4', date: '2000-08-04', latitude: 4, longitude: 4, remark: 'Union' },
       { id: 'c6', date: '2000-08-05', latitude: 5, longitude: 5, remark: 'Union' },
     ]);
-    const w = windowForAlbum(db, '2000-2001/2000-08 Union');
+    const { window: w } = windowForAlbum(db, '2000-2001/2000-08 Union');
     expect(w!.fixes.map((f) => f.id)).toEqual(['c2', 'c3', 'c4', 'c6']);
   });
 });
 
 describe('windowForAlbum, on a passing mention rather than a stay', () => {
-  it('refuses a single mention, which dates nothing', () => {
+  it('refuses a single mention, which dates nothing, and says so', () => {
     // The album `2002-30 voyage en france` matched one remark — "Arrivée
     // Cumanagoto ~ Gilis en France" — and 43 photographs of a trip to France
     // were dated to an arrival in Venezuela. The word was there; the boat was not.
@@ -167,7 +168,8 @@ describe('windowForAlbum, on a passing mention rather than a stay', () => {
       { id: 'x1', date: '2002-12-24', latitude: 10.4, longitude: -64.1,
         remark: 'Arrivée Cumanagoto ~ Gilis en France' },
     ]);
-    expect(windowForAlbum(db, '2002/2002-30 voyage en france')).toBeNull();
+    expect(windowForAlbum(db, '2002/2002-30 voyage en france'))
+      .toEqual({ window: null, reason: 'not-a-stay' });
   });
 
   it('refuses two mentions on one day, which is a passage and not a stay', () => {
@@ -175,7 +177,8 @@ describe('windowForAlbum, on a passing mention rather than a stay', () => {
       { id: 'y1', date: '2001-04-03', time: '08:00', latitude: 10.6, longitude: -61.5, remark: 'Trinidad en vue' },
       { id: 'y2', date: '2001-04-03', time: '09:00', latitude: 10.7, longitude: -61.4, remark: 'mouillage Trinidad' },
     ]);
-    expect(windowForAlbum(db, '2000-2001/2001-13 Trinidad Carnaval')).toBeNull();
+    expect(windowForAlbum(db, '2000-2001/2001-13 Trinidad Carnaval'))
+      .toEqual({ window: null, reason: 'not-a-stay' });
   });
 
   it('accepts three mentions spread over more than one day', () => {
@@ -184,8 +187,34 @@ describe('windowForAlbum, on a passing mention rather than a stay', () => {
       { id: 'z2', date: '2000-09-04', latitude: 14.1, longitude: -61.1, remark: 'Ste Lucie, mouillage' },
       { id: 'z3', date: '2000-09-05', latitude: 14.2, longitude: -61.2, remark: 'départ Ste Lucie' },
     ]);
-    const w = windowForAlbum(db, '2000-2001/2000-09 Ste Lucie');
+    const { window: w } = windowForAlbum(db, '2000-2001/2000-09 Ste Lucie');
     expect(w).not.toBeNull();
     expect(w!.fixes).toHaveLength(3);
+  });
+});
+
+describe('windowForAlbum, on an album the logbook cannot reach', () => {
+  it('separates a period the book never covered from a place it never named', () => {
+    // The logbook is Funiculi Funicula's and stops 24 December 2002. The
+    // 2003 crossing on Funfun2 is in the web galleries, not in that book —
+    // a distinction `album-not-in-logbook` would hide, and one that tells a
+    // reader to go looking elsewhere rather than to reread the same pages.
+    const db = fixture([
+      { id: 'l1', date: '2002-12-22', latitude: 10.4, longitude: -64.1, remark: 'Diogene' },
+      { id: 'l2', date: '2002-12-23', latitude: 10.5, longitude: -64.2, remark: 'Diogene' },
+      { id: 'l3', date: '2002-12-24', latitude: 10.6, longitude: -64.3, remark: 'Diogene' },
+    ]);
+    expect(windowForAlbum(db, '2003-toCheck/2003-47 - Transat Diogene'))
+      .toEqual({ window: null, reason: 'out-of-logbook-period' });
+  });
+
+  it('still brackets an album whose years overlap the book', () => {
+    const db = fixture([
+      { id: 'l1', date: '2002-12-22', latitude: 10.4, longitude: -64.1, remark: 'Diogene' },
+      { id: 'l2', date: '2002-12-23', latitude: 10.5, longitude: -64.2, remark: 'Diogene' },
+      { id: 'l3', date: '2002-12-24', latitude: 10.6, longitude: -64.3, remark: 'Diogene' },
+    ]);
+    const { window } = windowForAlbum(db, '2002/2002-47 - Transat Diogene');
+    expect(window).not.toBeNull();
   });
 });

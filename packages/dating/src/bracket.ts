@@ -1,5 +1,17 @@
-import type Database from 'better-sqlite3';
 import type { IdentifiedFix, Window } from './propose.ts';
+import type { UnresolvedReason } from './unresolved.ts';
+import type Database from 'better-sqlite3';
+
+/**
+ * A window, or the reason there is none.
+ *
+ * The reason is only knowable here, while the decision is being taken. Returned
+ * `null` and it is gone: the caller sees an album it cannot date and cannot say
+ * why, and neither can anyone reading the store six months later.
+ */
+export type Bracket =
+  | { readonly window: Window; readonly reason: null }
+  | { readonly window: null; readonly reason: UnresolvedReason };
 
 /** Noise words that appear in album names and identify nothing. */
 const STOP = new Set(['to', 'check', 'tocheck', 'the', 'les', 'des', 'de', 'du', 'et', 'a']);
@@ -101,22 +113,44 @@ function isStay(matched: readonly { date: string }[]): boolean {
   return new Set(matched.map((r) => r.date)).size >= MIN_DAYS;
 }
 
-export function windowForAlbum(db: Database.Database, albumPath: string): Window | null {
+/**
+ * The years the logbook itself covers, or null for an empty book.
+ *
+ * Cheap enough to ask per album — a min/max over an indexed column, against the
+ * 25-odd albums this pass walks — and asking keeps the function self-contained.
+ */
+function logbookYears(db: Database.Database): [number, number] | null {
+  const span = db.prepare(
+    'SELECT min(date) AS first, max(date) AS last FROM log_entries',
+  ).get() as { first: string | null; last: string | null };
+  if (span.first === null || span.last === null) return null;
+  return [Number(span.first.slice(0, 4)), Number(span.last.slice(0, 4))];
+}
+
+export function windowForAlbum(db: Database.Database, albumPath: string): Bracket {
   const terms = placeTermsFor(albumPath);
-  if (terms.length === 0) return null;
+  if (terms.length === 0) return { window: null, reason: 'no-place-in-name' };
+
+  const years = yearsForAlbum(albumPath);
+  const covered = logbookYears(db);
+  // Checked before the search, not after it: an album from 2003 finds nothing
+  // for the same reason every time, and `album-not-in-logbook` would send a
+  // reader back to pages that cannot hold the answer.
+  if (years !== null && covered !== null && (years[1] < covered[0] || years[0] > covered[1])) {
+    return { window: null, reason: 'out-of-logbook-period' };
+  }
 
   const like = terms.map(() => '(lower(coalesce(remark, \'\')) LIKE ? OR lower(coalesce(placeName, \'\')) LIKE ?)').join(' OR ');
   const params = terms.flatMap((t) => [`%${t}%`, `%${t}%`]);
-  const years = yearsForAlbum(albumPath);
   const inYears = years === null ? '' : ' AND date >= ? AND date <= ?';
   const yearParams = years === null ? [] : [`${years[0]}-01-01`, `${years[1]}-12-31`];
   const all = db.prepare(
     `SELECT date, time FROM log_entries WHERE (${like})${inYears}
       ORDER BY date, coalesce(time, '00:00')`,
   ).all(...params, ...yearParams) as { date: string; time: string | null }[];
-  if (all.length === 0) return null;
+  if (all.length === 0) return { window: null, reason: 'album-not-in-logbook' };
   const matched = densestVisit(all);
-  if (!isStay(matched)) return null;
+  if (!isStay(matched)) return { window: null, reason: 'not-a-stay' };
 
   const first = matched[0] as (typeof matched)[number];
   const last = matched[matched.length - 1] as (typeof matched)[number];
@@ -133,13 +167,16 @@ export function windowForAlbum(db: Database.Database, albumPath: string): Window
   }[];
 
   return {
-    from,
-    to: to > from ? to : from + 3.6e6,
-    fixes: fixes.map((f): IdentifiedFix => ({
-      id: f.id,
-      at: Date.parse(`${f.date}T${f.time ?? '12:00'}:00Z`),
-      lat: f.latitude,
-      lon: f.longitude,
-    })),
+    window: {
+      from,
+      to: to > from ? to : from + 3.6e6,
+      fixes: fixes.map((f): IdentifiedFix => ({
+        id: f.id,
+        at: Date.parse(`${f.date}T${f.time ?? '12:00'}:00Z`),
+        lat: f.latitude,
+        lon: f.longitude,
+      })),
+    },
+    reason: null,
   };
 }

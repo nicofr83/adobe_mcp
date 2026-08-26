@@ -3,8 +3,9 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { readAnnotations } from './annotations.ts';
 import { windowForAlbum } from './bracket.ts';
-import { proposeForAlbum, type AlbumPhoto } from './propose.ts';
+import { proposeForAlbum, type AlbumPhoto, type Proposal } from './propose.ts';
 import { DATING_SCHEMA } from './schema.ts';
+import { reconcile, unresolvedForAlbum, type Unresolved, type UnresolvedReason } from './unresolved.ts';
 
 const TARGET = process.env['LR_TARGET'] ?? '/Volumes/OWC Envoy Ultra/Pictures/lightroom';
 const REPO = process.env['LR_REPO'] ?? path.resolve(import.meta.dirname, '../../..');
@@ -43,11 +44,29 @@ function proposeDates(): void {
          positionSource = excluded.positionSource, evidence = excluded.evidence,
          spanHours = excluded.spanHours, confidence = excluded.confidence`,
     );
+    // The two stores must never hold the same photo. A run that gains a
+    // proposal drops its doubt, and a run that loses one drops the proposal —
+    // otherwise a tightened rule leaves last week's answer standing beside the
+    // reason it no longer holds.
+    const clearDoubt = store.prepare('DELETE FROM unresolved WHERE photoId = ?');
+    const clearProposal = store.prepare('DELETE FROM proposals WHERE photoId = ?');
+    const writeUnresolved = store.prepare(
+      `INSERT INTO unresolved(photoId, albumPath, reason, createdAt)
+       VALUES (@photoId, @albumPath, @reason, @createdAt)
+       ON CONFLICT(photoId) DO UPDATE SET
+         albumPath = excluded.albumPath, reason = excluded.reason`,
+    );
     const now = new Date().toISOString();
     let total = 0, unmatched = 0;
 
+    // Collected across every album before anything is written: a photo sits in
+    // as many as four albums, and its verdict is the best one any of them
+    // reached, not the one the walk happened to end on.
+    const allProposals: Proposal[] = [];
+    const allDoubts: Unresolved[] = [];
+
     for (const album of albums) {
-      const window = windowForAlbum(documents, album.albumPath);
+      const bracket = windowForAlbum(documents, album.albumPath);
       const photos = index.prepare(
         `SELECT cloudAssetId AS id, coalesce(sequence, id) AS ordinal FROM photos
           WHERE albumPath = ? AND ${undated}
@@ -56,23 +75,42 @@ function proposeDates(): void {
 
       // A null window is not a reason to skip the album: a hand `dating`
       // annotation stands on its own, and proposeForAlbum emits exactly those.
-      const proposals = proposeForAlbum(photos, window, annotations);
-      const run = store.transaction(() => {
-        for (const p of proposals) {
-          write.run({ ...p, evidence: JSON.stringify(p.evidence), createdAt: now });
-        }
-      });
-      run();
+      const proposals = proposeForAlbum(photos, bracket.window, annotations);
+      allProposals.push(...proposals);
+      allDoubts.push(...unresolvedForAlbum(album.albumPath, photos, proposals, bracket.reason));
       total += proposals.length;
-      if (window === null) {
+
+      if (bracket.window === null) {
         unmatched += album.n;
         const hand = proposals.length > 0 ? `, ${proposals.length} hand-dated` : '';
-        process.stdout.write(`  ${album.albumPath}: no window (${album.n} photos${hand})\n`);
+        process.stdout.write(
+          `  ${album.albumPath}: ${bracket.reason} (${album.n} photos${hand})\n`,
+        );
         continue;
       }
       process.stdout.write(`  ${album.albumPath}: ${proposals.length} proposed\n`);
     }
+
+    const doubts = reconcile(allProposals, allDoubts);
+    const run = store.transaction(() => {
+      for (const p of allProposals) {
+        write.run({ ...p, evidence: JSON.stringify(p.evidence), createdAt: now });
+        clearDoubt.run(p.photoId);
+      }
+      for (const d of doubts) {
+        clearProposal.run(d.photoId);
+        writeUnresolved.run({ ...d, createdAt: now });
+      }
+    });
+    run();
+
+    const byReason = new Map<UnresolvedReason, number>();
+    for (const d of doubts) byReason.set(d.reason, (byReason.get(d.reason) ?? 0) + 1);
+
     process.stdout.write(`\n${total} proposals written, ${unmatched} photos with no window\n`);
+    for (const [reason, n] of [...byReason].sort((a, b) => b[1] - a[1])) {
+      process.stdout.write(`  ${reason}: ${n}\n`);
+    }
   } finally {
     index.close(); documents.close(); store.close();
   }

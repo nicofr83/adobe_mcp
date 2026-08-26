@@ -25,4 +25,23 @@ CREATE TABLE IF NOT EXISTS proposals(
 );
 
 CREATE INDEX IF NOT EXISTS proposals_date ON proposals(date);
+
+-- Why a photograph has none of the above.
+--
+-- An absent proposal reads the same whether the pass never reached the album,
+-- the logbook never named it, or the mentions were too thin to call a stay.
+-- The reason exists only while the decision is being taken, so it is written
+-- here at that moment. Nothing human belongs in this table: it is derived and
+-- rebuilt like the rest of this database, and a comment written on a doubt
+-- would not survive the next pass. Those go to data/annotations/.
+CREATE TABLE IF NOT EXISTS unresolved(
+  -- Same key as proposals, and for the same reason: the cloud catalog's asset id.
+  photoId   TEXT PRIMARY KEY,
+  albumPath TEXT NOT NULL,
+  -- One of the values of UnresolvedReason in unresolved.ts.
+  reason    TEXT NOT NULL,
+  createdAt TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS unresolved_reason ON unresolved(reason);
 `;

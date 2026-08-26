@@ -266,11 +266,26 @@ no numbers.
   parser fix is re-applied with `npm run reparse` and costs nothing.
 
   `packages/dating` proposes a date and position for the photos of 1998-2003 that
-  have neither, in `work/dating.db`, never in `mcp-index.db`:
-  **584 proposals of 1 013 photos** — 301 with a position inside a window under a
-  day, 31 with a position inside 9 days, 252 with a date and no position. The
-  429 unproposed are albums the logbook never names (Bahamas, Exumas, TCI) or
-  that carry no place in their name at all.
+  have neither, in `work/dating.db`, never in `mcp-index.db`. Measured 2026-08-26,
+  after three mentions over two days became the floor for calling a place a stay:
+  **93 proposals of 1 013 photos** — 31 with a position inside a window under a
+  day, 24 inside a wider one (206 h at worst), 38 with a date and no position.
+  The earlier 584 came from a rule that let a single passing mention date an
+  album, and most of what it dated was wrong.
+
+  The other **920 photos are recorded, not dropped**, in a second table
+  `unresolved(photoId, albumPath, reason, createdAt)` written by the same pass:
+  `not-a-stay` 491, `album-not-in-logbook` 346 (Bahamas, Exumas, TCI),
+  `no-place-in-name` 81, `out-of-logbook-period` 2. The reason exists only while
+  the decision is being taken — an absent proposal reads the same whether the
+  album was never reached or the book never named it — so the pass writes it
+  down or it is gone. A photo is in exactly one of the two tables: it belongs to
+  as many as four albums, and a proposal from any of them outranks a doubt from
+  the others, whichever the walk reached last.
+
+  Nothing human goes in `dating.db`; it is derived and rebuilt on every pass. A
+  comment written on a doubt belongs in `data/annotations/`, and re-processing
+  is `npm run propose-dates` — there is no queue to build.
 
   What the pass cost, measured: **table $0.084/page** at `effort: medium`
   (against $0.336 at the default, same 30 rows), **prose $0.024/page** on Opus 5.
