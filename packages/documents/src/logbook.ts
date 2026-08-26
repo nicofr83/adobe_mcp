@@ -45,6 +45,15 @@ export interface LogEntryRow {
  * the convention of the document.
  */
 const FULL_DATE = /^\s*(\d{1,2})[./-](\d{1,2})[./-](\d{1,4})/u;
+/**
+ * A day and month with the hour run straight into them: `25.1.9h40`.
+ *
+ * Page 29 wrote every line that way and the whole page landed in 2009 — an
+ * Antigua to St Barth passage the boat made in 2001 — because the third group
+ * read as a year. The `h` is what says it is an hour, and it has to be tried
+ * before FULL_DATE, which would otherwise take the 9.
+ */
+const DAY_MONTH_HOUR = /^\s*(\d{1,2})[./-](\d{1,2})[./-]?\s*(\d{1,2})[h:](\d{2})\s*$/u;
 const DAY_MONTH = /^\s*(\d{1,2})[./-](\d{1,2})(?![./-]?\d)/u;
 const TIME = /(?:^|\s)(\d{1,2})[h:.](\d{2})\s*$/u;
 /**
@@ -126,6 +135,19 @@ export function parseLogDate(
     return null;
   }
 
+  const runOn = DAY_MONTH_HOUR.exec(text);
+  if (runOn !== null && context.year !== null) {
+    const day = Number(runOn[1]);
+    const month = Number(runOn[2]);
+    const hour = Number(runOn[3]);
+    if (isVoyageDate(day, month, context.year) && hour <= 23) {
+      return {
+        date: `${context.year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+        time: `${String(hour).padStart(2, '0')}:${runOn[4] as string}`,
+      };
+    }
+  }
+
   const full = FULL_DATE.exec(text);
   if (full !== null) {
     const day = Number(full[1]);
@@ -170,8 +192,17 @@ export function parseLogDate(
 export function pageYear(rows: readonly TableRow[]): number | null {
   for (const row of rows) {
     if (row.date === null) continue;
-    const full = FULL_DATE.exec(row.date.trim());
-    if (full !== null) return expandYear(full[3] as string);
+    const text = row.date.trim();
+    // `25.1.9h40` is the 25th at 9h40, and its third group is an hour. Page 29's
+    // first date-shaped cell was exactly that, and reading the 9 as a year put
+    // the whole page in 2009 — overriding the 2000 the model had read off it.
+    if (DAY_MONTH_HOUR.test(text)) continue;
+    const full = FULL_DATE.exec(text);
+    if (full === null) continue;
+    const year = expandYear(full[3] as string);
+    // A year outside the voyage is a misreading, and adopting it here would
+    // spread that one bad cell over every other row on the page.
+    if (year >= FIRST_YEAR && year <= LAST_YEAR) return year;
   }
   return null;
 }

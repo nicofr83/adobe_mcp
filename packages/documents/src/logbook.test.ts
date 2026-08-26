@@ -391,3 +391,38 @@ describe('toLogEntries, on rows the Date column cannot date', () => {
     expect(entries[0]?.date).toBe('2002-01-03');
   });
 });
+
+describe('parseLogDate, on a cell that runs the time into the date', () => {
+  it('reads 25.1.9h40 as the 25th of January at 9h40, not the year 2009', () => {
+    // Page 29 wrote it that way and the whole page landed in 2009 — an Antigua
+    // to St Barth passage the boat made in 2001. The third group is an hour, and
+    // the h is what says so.
+    expect(parseLogDate('25.1.9h40', { lastDate: null, year: 2001 }))
+      .toEqual({ date: '2001-01-25', time: '09:40' });
+  });
+
+  it('reads the same shape with a colon', () => {
+    expect(parseLogDate('3/2 14:30', { lastDate: null, year: 2000 }))
+      .toEqual({ date: '2000-02-03', time: '14:30' });
+  });
+
+  it('still reads a real two-digit year that is not an hour', () => {
+    expect(parseLogDate('25.1.01', { lastDate: null, year: null }))
+      .toEqual({ date: '2001-01-25', time: null });
+  });
+});
+
+describe('pageYear', () => {
+  const row = (date: string): TableRow => ({ ...EMPTY, date });
+
+  it('ignores a cell whose third group is an hour, not a year', () => {
+    // Page 29: the first date-shaped cell on it is `25.1.9h40`, and reading the
+    // 9 as a year put the whole page in 2009 — overriding the 2000 the model had
+    // read off the page itself.
+    expect(pageYear([row('25.1.9h40'), row('28.1.2000')])).toBe(2000);
+  });
+
+  it('refuses a year outside the voyage rather than adopting it', () => {
+    expect(pageYear([row('25.1.09')])).toBeNull();
+  });
+});
