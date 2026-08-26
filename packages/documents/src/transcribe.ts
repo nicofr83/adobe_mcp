@@ -206,6 +206,26 @@ function storeProse(db: Database.Database, page: PendingPage, reply: string): Pa
   return { pageId: page.id, stored: result.paragraphs.length, illegible: result.illegible, flags: [] };
 }
 
+/**
+ * The year of the last dated entry on an earlier page of the same document.
+ *
+ * Page 21 reads 27 ruled lines and writes the year on none of them — not in the
+ * table, not in the margin, nowhere the model can see it. A ship's log is
+ * chronological and page 20 ends in November 1999, so the year is not in doubt;
+ * it is simply not on that sheet of paper. Used only after the page's own
+ * evidence is exhausted.
+ */
+function yearFromEarlierPages(db: Database.Database, pageId: string): number | null {
+  const row = db.prepare(
+    `SELECT MAX(l.date) AS date FROM log_entries l
+       JOIN pages p ON p.id = l.pageId
+      WHERE p.documentId = (SELECT documentId FROM pages WHERE id = @pageId)
+        AND p.ordinal < (SELECT ordinal FROM pages WHERE id = @pageId)`,
+  ).get({ pageId }) as { date: string | null } | undefined;
+  const date = row?.date;
+  return date === null || date === undefined ? null : Number(date.slice(0, 4));
+}
+
 function storeTable(db: Database.Database, page: PendingPage, reply: string): PageOutcome {
   const rows = parseTableReply(reply);
   // toLogEntries, not a row-by-row map: the date is written once per day and
@@ -213,7 +233,9 @@ function storeTable(db: Database.Database, page: PendingPage, reply: string): Pa
   // the page. Page 24 has 26 fixes and 2 fully-dated cells. The year is often
   // written nowhere in the table — page 3 carries it on a pasted Expo'98
   // sticker — so the model reports it separately and it is used as a fallback.
-  const entries = toLogEntries(rows, page.id, parseTableYear(reply));
+  const entries = toLogEntries(
+    rows, page.id, parseTableYear(reply) ?? yearFromEarlierPages(db, page.id),
+  );
 
   // Rows read but none datable. Storing that as a pass would record the page as
   // read-and-empty and never offer it again, losing 20 transcribed lines that

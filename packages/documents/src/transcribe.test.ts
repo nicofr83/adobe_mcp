@@ -344,3 +344,45 @@ describe('applyReply', () => {
     expect(outcome.stored).toBe(0);
   });
 });
+
+describe('a page whose year is only on the page before it', () => {
+  it('takes the year from the last dated entry of an earlier page', async () => {
+    // Page 21 reads 27 ruled lines and writes the year on none of them. The
+    // logbook is chronological and page 20 ends in November 1999, so the year is
+    // not in doubt — it is just not on this sheet of paper.
+    seedPage('logbook/p003', 3);
+    await transcribeOne(db, { id: 'logbook/p001', documentId: 'logbook', imagePath: 'd/logbook-p001.jpg' }, {
+      mode: 'table',
+      client: client(JSON.stringify({
+        year: 1999,
+        columns: ['Date', 'Position'],
+        rows: [{ Date: '5/11/99', Position: '14.25N 41.55W' }],
+      })),
+      imagesRoot,
+    });
+
+    const outcome = await transcribeOne(db, { id: 'logbook/p003', documentId: 'logbook', imagePath: 'd/logbook-p003.jpg' }, {
+      mode: 'table',
+      client: client(JSON.stringify({
+        columns: ['Date', 'Position'],
+        rows: [{ Date: '12/11', Position: '14.30N 42.00W' }],
+      })),
+      imagesRoot,
+    });
+    expect(outcome.stored).toBe(1);
+    expect(db.prepare("SELECT date FROM log_entries WHERE pageId = 'logbook/p003'").get())
+      .toEqual({ date: '1999-11-12' });
+  });
+
+  it('still fails when no earlier page has been dated either', async () => {
+    const outcome = await transcribeOne(db, pendingPages(db, 'table')[0]!, {
+      mode: 'table',
+      client: client(JSON.stringify({
+        columns: ['Date', 'Position'],
+        rows: [{ Date: '12/11', Position: '14.30N 42.00W' }],
+      })),
+      imagesRoot,
+    });
+    expect(outcome.error).toMatch(/none could be dated/u);
+  });
+});
