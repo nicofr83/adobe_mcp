@@ -170,6 +170,75 @@ Funicula's**: its entries run 9 July 1998 to 24 December 2002 and stop there,
 which is why no album after 2002 brackets against it. The 2003-2004 crossing is
 in the web galleries (`web/2003/*`), not in that book.
 
+## Dating an album from the logbook
+
+Told by Nicolas on 2026-08-26 and checked against the data the same day. The
+first implementation matched an album's name against the logbook's **text**, and
+that is the wrong signal.
+
+**The logbook's dates and positions are reliable wherever the date itself parses
+coherently.** That is the anchor everything else hangs from. A position does not
+care what the page calls the place, and the page calls it many things.
+
+Text matching failed in both directions, on real albums:
+
+| Album | What it matched | Why it is wrong |
+|---|---|---|
+| `2000-09 Ste Lucie` | `ste` | Marina **Ste** Croix, **Ste** Anne, Ju**ste** au Sud. The album really is Saint Lucia; the window was not. The logbook writes "lucie" **3 times in five years**. |
+| `2002-19 Vers Martinique` | `vers` | The French preposition. Matched "au large de Pulmar, **vers** Cubagua", in Venezuela. |
+| `2002-24 TCI` | nothing | The logbook writes Turks, Caicos, Provo, Grand Turk. Never TCI. |
+
+The `not-a-stay` floor (three mentions over two days) filters matches that are
+**rare**. It does nothing about matches that are frequent and wrong, which is
+what remains.
+
+Searching a bounding box instead — 13.65-14.15 N / 61.15-60.80 W — returns Roches
+Bay, Rodney Bay and Marigot: Saint Lucia, June to August 2000, whatever the
+spelling on the page.
+
+### The album prefix is not a chronological rank
+
+Confirmed against positions for the 2000 Caribbean season:
+
+| Order on the water | Album | Prefix | Positions say |
+|---|---|---|---|
+| 1 | Guadeloupe | `2000-07` | 11-15 May |
+| 2 | Ste Lucie | `2000-09` | 11-17 July, Rodney Bay |
+| 3 | les Grenadines | — | 22 July Bequia → 1 Aug Mayreau |
+| 4 | Union | `2000-08` | 4 Aug Clifton → 11 Aug Carriacou |
+
+`placeTermsFor` already drops the prefix as evidence. This is why: it is neither
+a month nor a rank. Ordering, when it is needed, comes from the positions.
+
+### A year-level album is an unsorted pile
+
+`2000-2001/2000`, `2000-2001/2001`, `2002/2002`, `2003-toCheck/2003` — 81 photos.
+When an album's leaf is bare year, its photos are the ones that were never
+filed into the right sub-album. Not a place, not a stay: a heap that needs eyes,
+and it should be marked to verify rather than bracketed.
+
+### 2002-12-24 is a parser fallback, not a day
+
+45 entries carry that date, drawn from **seven different pages** (p027 through
+p050). A page whose span reads 2000-01-25 → 2002-12-24 is not a page of a
+logbook. The cause is visible in the remarks: the day and month are written at
+the end of the remark column — `15-6`, `18-6`, `21-6`, `2-7` on p042, `14-3` and
+`21-3` on p049 — and the parser reads none of them, falling back to the last
+date it knows. Page 49 is the Turks and Caicos passage, northbound to the
+Bahamas, and its `21-3` puts it in **March 2002**, not December.
+
+1999-12-05 also carries 47 entries, and that one looks real: two consecutive
+pages of the Atlantic crossing, half-hourly fixes.
+
+### Ghislaine alone at St Martin
+
+Told by Nicolas, and it is the counter-example to reading an album as one crew
+in one place. While the boat sailed the British Virgins to the Bahamas with
+Nicolas, Hugo and Gaëtan aboard — the TCI passage above — Ghislaine spent some
+days at St Martin on her own. `2002-23 Gigi St Martin` is that stay, and it is
+contemporaneous with `2002-24 TCI`, not with the family's own St Martin stay in
+`2002-20` (23 February → 11 March 2002), which is where text matching put it.
+
 ## Backups — the one thing that costs money to lose
 
 `work/documents.db` holds `page_replies`: 205 model readings of the 155 scanned
