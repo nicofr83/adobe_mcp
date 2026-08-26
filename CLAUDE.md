@@ -258,12 +258,31 @@ After reparse: the ten-or-more buckets fall from 399 entries to 326, and the
 pages recover their days — p043 runs 26 July to 21 August over six of them, p040
 three, p049 two where it had one.
 
-One fault remains, and it is a different one: **21 pages span more than 30 days,
-some a full year** — p019 exactly 365, p028 361, p027 354. That is a single Date
-cell with a wrong month or year on an otherwise coherent page, not a missing
-marker. Page 27's December cells (`19/12`, `21/12`, `23/12`, `24/12`) sit among
-January rows on the page of the Atlantic landfall at Guadeloupe; whether they
-are misread or genuinely out of order needs eyes on the scan, not code.
+### One digit is not a year for a whole page
+
+Told by Nicolas on 2026-08-26: **the Atlantic landfall at Guadeloupe is December
+1999**, not the January 2002 the table said. One cell of page 27 reads `4/1/2`.
+`expandYear` turned that `2` into 2002, `pageYear` adopted it because 2002 is
+inside the voyage, and all nineteen entries of the sheet went with it — a page
+spanning 354 days.
+
+Page 52 writes 2 June 2002 as `2-6-2` and means it, so a single digit cannot
+simply be refused. The rule that separates the two: **one digit may confirm the
+year of the page it is written on; it may not set it, and it may not overrule
+it.** `pageYear` now ignores a one-digit year outright, and `parseLogDate` keeps
+the day and the month and takes the year from the page. Page 52 still reads
+2002-05-29 to 2002-06-02; page 27 is out of 2002.
+
+**Page 27 is still not right, and no longer a code problem.** Its rows now run
+19 December 1999, then thirteen rows of `14/1` reading January 1999 where the
+crossing puts them in January 2000, then `21/12`, `23/12`, `24/12`. The year
+does not roll over inside a page, and the page order itself does not match the
+dates the cells carry. Which of the two is wrong needs the scan.
+
+**21 pages still span more than 30 days, four of them more than 300** — the same
+family: a single Date cell with a wrong month or year on an otherwise coherent
+page. A page that genuinely covers six weeks is fine and expected — page 43 runs
+26 July to 21 August — so the count is a smell, not a defect list.
 
 1999-12-05 carries 47 entries and that one looks real: two consecutive pages of
 the Atlantic crossing, half-hourly fixes.

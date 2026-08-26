@@ -183,7 +183,17 @@ export function parseLogDate(
   if (full !== null) {
     const day = Number(full[1]);
     const month = Number(full[2]);
-    const year = expandYear(full[3] as string);
+    const written = expandYear(full[3] as string);
+    // One digit may confirm the year of the page it is written on; it may not
+    // overrule it. Page 52 writes 2 June 2002 as `2-6-2` and means it. Page 27
+    // is the Atlantic landfall at Guadeloupe, December 1999 into January 2000,
+    // and its `4/1/2` read as 2002 dragged the sheet across three years. The day
+    // and the month are not in doubt, so keep them and take the year from the
+    // page — DAY_MONTH cannot be reached from here, its lookahead refusing a
+    // cell that carries a third group at all.
+    const year = (full[3] as string).length < 2 && context.year !== null
+      ? context.year
+      : written;
     // A date the calendar does not have is a misreading of the cell, not a day.
     // Page 5 stored 1998-18-10 and page 29 stored 2009-01-27 for a passage the
     // boat made in 2001 — a two-digit year misread by one digit lands eleven
@@ -230,6 +240,13 @@ export function pageYear(rows: readonly TableRow[]): number | null {
     if (DAY_MONTH_HOUR.test(text)) continue;
     const full = FULL_DATE.exec(text);
     if (full === null) continue;
+    // One digit may be a year on the line that writes it — page 52 writes 2 June
+    // 2002 as `2-6-2` — but it may not SET the year of a page. Page 27 is the
+    // Atlantic landfall at Guadeloupe in December 1999 and carries one cell
+    // reading `4/1/2`; that digit became 2002, this function adopted it because
+    // 2002 is inside the voyage, and nineteen entries and a 354-day span
+    // followed. A page's year is worth a firmer piece of evidence than a digit.
+    if ((full[3] as string).length < 2) continue;
     const year = expandYear(full[3] as string);
     // A year outside the voyage is a misreading, and adopting it here would
     // spread that one bad cell over every other row on the page.

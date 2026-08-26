@@ -543,3 +543,48 @@ describe('the day written at the end of the remark', () => {
       .toEqual(['2001-06-18', '2001-06-18', '2001-06-21']);
   });
 });
+
+describe('a year written with a single digit', () => {
+  // Page 27 is the Atlantic landfall at Guadeloupe — J18, "Terre ! vue par
+  // Hugo", arrival at Marie-Galante — and it happened in December 1999. One
+  // cell reads `4/1/2`, whose third group expandYear turned into 2002, and
+  // pageYear adopted it because 2002 is inside the voyage. Nineteen entries and
+  // a page spanning 354 days followed from that one digit.
+  it('does not set the year of the page', () => {
+    expect(pageYear([
+      { ...EMPTY, date: '19/12' },
+      { ...EMPTY, date: '4/1/2\n11:00' },
+    ])).toBeNull();
+  });
+
+  it('still reads two digits, which are unambiguous', () => {
+    expect(pageYear([{ ...EMPTY, date: '5/11/99' }])).toBe(1999);
+    expect(pageYear([{ ...EMPTY, date: '4/1/02' }])).toBe(2002);
+  });
+
+  it('is still read as a year on the line that writes it', () => {
+    // Page 52 writes 2 June 2002 as `2-6-2`, and that is a real date. The digit
+    // is evidence about its own line and not about the sheet it sits on.
+    expect(parseLogDate('2-6-2', NO_CONTEXT)?.date).toBe('2002-06-02');
+  });
+});
+
+describe('a single-digit year against the year of its page', () => {
+  it('is honoured when it agrees with the page', () => {
+    // Page 52 is in 2002 and writes 2 June as `2-6-2`.
+    expect(parseLogDate('2-6-2', { lastDate: null, year: 2002 })?.date).toBe('2002-06-02');
+  });
+
+  it('is ignored when it contradicts the page, and the day and month are kept', () => {
+    // Page 27 is the Atlantic landfall at Guadeloupe, December 1999 into
+    // January 2000, and one cell reads `4/1/2`. Read as 2002 it dragged the
+    // sheet across three years. One digit may confirm a year; it may not
+    // overrule the page it is written on.
+    expect(parseLogDate('4/1/2 11:00', { lastDate: '1999-12-19', year: 1999 }))
+      .toEqual({ date: '1999-01-04', time: '11:00' });
+  });
+
+  it('is still read when the page has no year of its own', () => {
+    expect(parseLogDate('2-6-2', NO_CONTEXT)?.date).toBe('2002-06-02');
+  });
+});
