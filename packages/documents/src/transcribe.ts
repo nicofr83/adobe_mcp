@@ -215,15 +215,14 @@ function storeProse(db: Database.Database, page: PendingPage, reply: string): Pa
  * it is simply not on that sheet of paper. Used only after the page's own
  * evidence is exhausted.
  */
-function yearFromEarlierPages(db: Database.Database, pageId: string): number | null {
+function dateFromEarlierPages(db: Database.Database, pageId: string): string | null {
   const row = db.prepare(
     `SELECT MAX(l.date) AS date FROM log_entries l
        JOIN pages p ON p.id = l.pageId
       WHERE p.documentId = (SELECT documentId FROM pages WHERE id = @pageId)
         AND p.ordinal < (SELECT ordinal FROM pages WHERE id = @pageId)`,
   ).get({ pageId }) as { date: string | null } | undefined;
-  const date = row?.date;
-  return date === null || date === undefined ? null : Number(date.slice(0, 4));
+  return row?.date ?? null;
 }
 
 function storeTable(db: Database.Database, page: PendingPage, reply: string): PageOutcome {
@@ -233,8 +232,11 @@ function storeTable(db: Database.Database, page: PendingPage, reply: string): Pa
   // the page. Page 24 has 26 fixes and 2 fully-dated cells. The year is often
   // written nowhere in the table — page 3 carries it on a pasted Expo'98
   // sticker — so the model reports it separately and it is used as a fallback.
+  const before = dateFromEarlierPages(db, page.id);
   const entries = toLogEntries(
-    rows, page.id, parseTableYear(reply) ?? yearFromEarlierPages(db, page.id),
+    rows, page.id,
+    parseTableYear(reply) ?? (before === null ? null : Number(before.slice(0, 4))),
+    before,
   );
 
   // Rows read but none datable. Storing that as a pass would record the page as

@@ -386,3 +386,33 @@ describe('a page whose year is only on the page before it', () => {
     expect(outcome.error).toMatch(/none could be dated/u);
   });
 });
+
+describe('a continuation page, where no line carries a day', () => {
+  it('starts from the day the previous page ended on', async () => {
+    // Pages 25 and 49 fill their date column with times alone — 16.00, 16.45 —
+    // because they continue the day the sheet before them opened. Knowing the
+    // year is not enough: with no day anywhere on the page, every row was
+    // dropped and 46 transcribed lines went nowhere.
+    seedPage('logbook/p003', 3);
+    await transcribeOne(db, { id: 'logbook/p001', documentId: 'logbook', imagePath: 'd/logbook-p001.jpg' }, {
+      mode: 'table',
+      client: client(JSON.stringify({
+        year: 1999, columns: ['Date', 'Position'],
+        rows: [{ Date: '4/12/99 0.00', Position: '14.25N 41.55W' }],
+      })),
+      imagesRoot,
+    });
+
+    const outcome = await transcribeOne(db, { id: 'logbook/p003', documentId: 'logbook', imagePath: 'd/logbook-p003.jpg' }, {
+      mode: 'table',
+      client: client(JSON.stringify({
+        columns: ['Date', 'Position'],
+        rows: [{ Date: '16.00', Position: '15.25N 48.32W' }, { Date: '16.45', Position: '15.26N 48.35W' }],
+      })),
+      imagesRoot,
+    });
+    expect(outcome.stored).toBe(2);
+    expect(db.prepare("SELECT DISTINCT date FROM log_entries WHERE pageId='logbook/p003'").all())
+      .toEqual([{ date: '1999-12-04' }]);
+  });
+});

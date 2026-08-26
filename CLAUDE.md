@@ -231,21 +231,34 @@ no numbers.
   only change is new photos appearing under `originals/_root/*`. That is what
   makes `sha256` the right key and every derived signal a one-shot.
 
-- Phase 4 (corpus and dating) — **stage 1 code complete, the transcription pass
-  not yet run.** Specified in
+- Phase 4 (corpus and dating) — **stage 1 done, 2026-08-26.** Specified in
   `docs/superpowers/specs/2026-08-25-corpus-and-dating-design.md`, plan in
   `docs/superpowers/plans/2026-08-25-corpus-and-dating.md`.
-  `packages/documents` extracts the two scanned notebooks into `work/documents.db`
-  (logbook 52 pages, `ma vie` 103) and ingests the six 1999 web narratives
-  (280 passages, done). `packages/dating` brackets an album against the logbook
-  and proposes a date and position for the **1 013 photos of 1998-2003** that
-  have neither — writing to `work/dating.db`, never into `mcp-index.db`.
 
-  **Blocked on one paid step**: `log_entries` is empty because
-  `npm run transcribe` / `npm run parse-log` have never been run against the real
-  store, so `propose-dates` fails with `no such table: log_entries`. The pass
-  sends 155 page images to `claude-opus-5`, twice each (prose, then table) —
-  order **$20**, see the estimate in the plan's Task 11.
+  `packages/documents` holds the written record in `work/documents.db`:
+  **155 scanned pages transcribed** (logbook 52, `Ma vie` 103) into 968 passages,
+  **1 012 logbook entries** over 49 pages with **543 carrying a coordinate**,
+  9 July 1998 to 24 December 2002, and **60 web pages / 569 passages** parsed
+  locally at no API cost. `page_replies` keeps every model reply verbatim, so a
+  parser fix is re-applied with `npm run reparse` and costs nothing.
+
+  `packages/dating` proposes a date and position for the photos of 1998-2003 that
+  have neither, in `work/dating.db`, never in `mcp-index.db`:
+  **584 proposals of 1 013 photos** — 301 with a position inside a window under a
+  day, 31 with a position inside 9 days, 252 with a date and no position. The
+  429 unproposed are albums the logbook never names (Bahamas, Exumas, TCI) or
+  that carry no place in their name at all.
+
+  What the pass cost, measured: **table $0.084/page** at `effort: medium`
+  (against $0.336 at the default, same 30 rows), **prose $0.024/page** on Opus 5.
+  Sonnet 5 was measured on both and lost on both — cheaper than Opus at medium
+  on nothing, and it misread `durant` as `devant`.
+
+  Five parser faults were found by reading what the first pass actually stored,
+  and every one of them was silent: `max_tokens` too small for the thinking, a
+  merged `Date Heure` heading, a year written only on a pasted sticker,
+  `25.1.9h40` read as the year 2009, and a continuation page with no day on it.
+  A page that cannot be dated now fails loudly and stays pending.
 
   Two parsing traps, both found by reading real pages: positions are
   degrees-and-minutes (`14.43.9N` is 14°43.9′), and **the table's column order

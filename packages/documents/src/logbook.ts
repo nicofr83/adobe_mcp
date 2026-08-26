@@ -292,13 +292,18 @@ export function toLogEntries(
   rows: readonly TableRow[],
   pageId: string,
   yearHint: number | null = null,
+  seedDate: string | null = null,
 ): LogEntryRow[] {
   // A year written in the table itself wins: it is on the ruled line being read,
   // while the hint comes from elsewhere on the page and could belong to a pasted
   // ticket from another season.
   const year = pageYear(rows) ?? yearHint;
   const out: LogEntryRow[] = [];
-  let lastDate: string | null = null;
+  // Some pages carry no day at all — pages 25 and 49 fill the column with times
+  // alone, because they continue the day the sheet before them opened. The day
+  // above is the convention of the document, and it does not stop at the
+  // binding. Any day written on this page overrides it on the line that writes it.
+  let lastDate: string | null = seedDate;
   rows.forEach((row, i) => {
     const entry = toLogEntry(row, pageId, i + 1, { lastDate, year });
     if (entry === null) return;
