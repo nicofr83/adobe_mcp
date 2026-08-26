@@ -57,6 +57,7 @@ describe('parseTableReply', () => {
       ],
     });
     expect(parseTableReply(reply)).toEqual([{
+      dateISO: null,
       date: '4/12/99 0:00', time: null, heading: '273', wind: 'E 7',
       baro: 1016.1, engine: 2904.1, position: '14.25N 41.55W',
       remark: 'Nuit belle et étoilée',
@@ -184,5 +185,35 @@ describe('parseTableYear', () => {
 
   it('refuses a year outside the voyage, which is a misread and not a date', () => {
     expect(parseTableYear(JSON.stringify({ year: 1898, columns: [], rows: [] }))).toBeNull();
+  });
+});
+
+describe('parseTableReply, on a page whose day is written outside the Date column', () => {
+  it('keeps the day the model read off the page for a row that shows only a time', () => {
+    // Page 47 heads its column `Date heure` and fills it with 11h45, 15.10,
+    // 17:00 — times, no days. The day is in the remark: "Départ Grande Anse
+    // d'Arlet (3/01/02)". The model can see that; the parser cannot reconstruct
+    // it from the cell it was given.
+    const reply = JSON.stringify({
+      year: 2002,
+      columns: ['Date heure', 'Position', 'Remarques'],
+      rows: [{
+        'Date heure': '15.10', Position: "Anse d'Arlet",
+        Remarques: "Départ Grande Anse d'Arlet (3/01/02)", dateISO: '2002-01-03',
+      }],
+    });
+    expect(parseTableReply(reply)[0]?.dateISO).toBe('2002-01-03');
+  });
+
+  it('drops a dateISO outside the voyage rather than trusting it', () => {
+    const reply = JSON.stringify({
+      columns: ['Date'], rows: [{ Date: '3/01', dateISO: '2019-01-03' }],
+    });
+    expect(parseTableReply(reply)[0]?.dateISO).toBeNull();
+  });
+
+  it('leaves dateISO null when the model did not offer one', () => {
+    const reply = JSON.stringify({ columns: ['Date'], rows: [{ Date: '3/01/02' }] });
+    expect(parseTableReply(reply)[0]?.dateISO).toBeNull();
   });
 });

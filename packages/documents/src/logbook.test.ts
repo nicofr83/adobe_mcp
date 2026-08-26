@@ -10,7 +10,7 @@ import type { TableRow } from './table.ts';
 
 const EMPTY: TableRow = {
   date: null, time: null, heading: null, wind: null,
-  baro: null, engine: null, position: null, remark: null,
+  baro: null, engine: null, position: null, remark: null, dateISO: null,
 };
 
 const NO_CONTEXT = { lastDate: null, year: null };
@@ -309,10 +309,10 @@ describe('refreshPageSpan', () => {
 });
 
 describe('toLogEntries, on a page that never writes its year', () => {
-  const rows = [
-    { date: '9/7 13h20', time: null, heading: 'W', wind: 'NW 4', baro: 1020, engine: 2536.1,
+  const rows: TableRow[] = [
+    { ...EMPTY, date: '9/7 13h20', heading: 'W', wind: 'NW 4', baro: 1020, engine: 2536.1,
       position: 'Port Alcantara.', remark: 'Départ Lisbonne - Ecluse.' },
-    { date: '15h30', time: null, heading: 'E', wind: 'NW 25', baro: 1018, engine: 2537,
+    { ...EMPTY, date: '15h30', heading: 'E', wind: 'NW 25', baro: 1018, engine: 2537,
       position: '5 mls Sud vaisselles', remark: '6 tours genois + 1 ris' },
   ];
 
@@ -368,5 +368,26 @@ describe('parseLogDate, on a cell it should refuse', () => {
       .toEqual({ date: '2000-02-21', time: null });
     expect(parseLogDate('2-6-2', { lastDate: null, year: null }))
       .toEqual({ date: '2002-06-02', time: null });
+  });
+});
+
+describe('toLogEntries, on rows the Date column cannot date', () => {
+  const row = (over: Record<string, unknown>): TableRow => ({
+    date: null, time: null, heading: null, wind: null, baro: null, engine: null,
+    position: null, remark: null, dateISO: null, ...over,
+  } as TableRow);
+
+  it('falls back to the day the model read elsewhere on the page', () => {
+    const entries = toLogEntries([
+      row({ date: '11h45', remark: 'Départ Le Marin (23/12)', dateISO: '2001-12-23' }),
+      row({ date: '15.10', position: "Anse d'Arlet", dateISO: '2002-01-03' }),
+    ], 'logbook/p047');
+    expect(entries.map((e) => e.date)).toEqual(['2001-12-23', '2002-01-03']);
+    expect(entries[0]?.time).toBe('11:45');
+  });
+
+  it('prefers the date written in the ruled column over the model reading', () => {
+    const entries = toLogEntries([row({ date: '3/01/02', dateISO: '2002-06-30' })], 'logbook/p047');
+    expect(entries[0]?.date).toBe('2002-01-03');
   });
 });

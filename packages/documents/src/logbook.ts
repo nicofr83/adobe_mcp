@@ -214,7 +214,17 @@ export function toLogEntry(
 
   // The time may live in the Date cell (`4/12 0.00`) or in its own column
   // (`8h00`, page 52). Try the Date cell first, fall back to the time column.
-  const parsed = parseLogDate(row.date ?? row.time ?? '', context);
+  const text = row.date ?? row.time ?? '';
+
+  // Three sources, in this order and for this reason: a date written on the
+  // ruled line is the record itself; the model's dateISO is its reading of a day
+  // written elsewhere on the page, which the parser cannot see; and the day
+  // above is a convention of the document, right only when nothing contradicts
+  // it. Page 47 needs the middle one — every ruled cell on it is a time, and
+  // inheriting the day above would date a January line to the previous December.
+  const written = parseLogDate(text, { lastDate: null, year: context.year });
+  const parsed = written
+    ?? (row.dateISO === null ? parseLogDate(text, context) : { date: row.dateISO, time: parseTime(text) });
   if (parsed === null) return null;
 
   const position = row.position === null ? null : parsePositionPair(row.position);

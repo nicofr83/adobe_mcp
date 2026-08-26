@@ -16,7 +16,12 @@ One object per ruled line, keyed by those exact headings. Rules:
    "14.43.9N 43.56W". Do not convert them.
 3. Transcribe dates and times exactly as written: "4/12/99 0:00", "11.8.98".
 4. Where you cannot read a cell, write [illisible]. Never guess a digit.
-5. Many pages write only day and month in the ruled column. If the YEAR appears
+5. If a line's DAY is written somewhere other than the date cell — in the
+   remark, in a heading above the block — give that line a "dateISO" of
+   "YYYY-MM-DD". Some pages fill the date column with times alone and write the
+   day in the remarks. Omit dateISO when the day is not written anywhere you can
+   see; do not compute it by counting days forward.
+6. Many pages write only day and month in the ruled column. If the YEAR appears
    anywhere on the page — in the table, in the notes above it, on a pasted
    calendar page, ticket or sticker — report it as "year". Report it only if you
    can actually see it. If you cannot, use null: a wrong year is worse than none.
@@ -29,6 +34,15 @@ Reply with JSON and nothing else:
 
 export interface TableRow {
   readonly date: string | null;
+  /**
+   * The day this line belongs to, as the model read it off the page.
+   *
+   * Not a transcription: an inference the model can make and the parser cannot.
+   * Page 47 fills its ruled Date column with times alone and writes the day
+   * inside the remarks — "Départ Grande Anse d'Arlet (3/01/02)". Used only when
+   * the ruled cell yields no date of its own.
+   */
+  readonly dateISO: string | null;
   readonly time: string | null;
   readonly heading: string | null;
   readonly wind: string | null;
@@ -108,6 +122,19 @@ const LAST_YEAR = 2003;
  * it is on the Expo'98 sticker pasted above the binding. Without it every row
  * on the page is undatable, and the page was silently read and thrown away.
  */
+/** An ISO day inside the voyage, or null. A day outside it was read wrong. */
+function voyageISO(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value.trim());
+  if (m === null) return null;
+  const year = Number(m[1]);
+  if (year < FIRST_YEAR || year > LAST_YEAR) return null;
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return value.trim();
+}
+
 export function parseTableYear(reply: string): number | null {
   let raw: unknown;
   try {
@@ -167,6 +194,7 @@ export function parseTableReply(reply: string): TableRow[] {
       return null;
     };
     const row: TableRow = {
+      dateISO: voyageISO(r['dateISO']),
       date: cell('date'), time: cell('time'), heading: cell('heading'),
       wind: cell('wind'), baro: num(cell('baro')), engine: num(cell('engine')),
       position: cell('position'), remark: cell('remark'),
