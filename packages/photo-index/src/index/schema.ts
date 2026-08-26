@@ -109,6 +109,25 @@ CREATE TABLE IF NOT EXISTS photo_tags(
 CREATE INDEX IF NOT EXISTS photo_tags_photo ON photo_tags(photoId);
 CREATE INDEX IF NOT EXISTS photo_tags_tag   ON photo_tags(tagId, confidence);
 
+-- A date and a position inferred from the ship's logbook for a photograph that
+-- carries neither. Its OWN table, never columns on photos, and never folded into
+-- captureDate: the moment a proposal is indistinguishable from an EXIF reading,
+-- nobody can tell which of the two they are looking at, and the proposal wins by
+-- looking the same. spanHours is the width of the bracket it was interpolated
+-- inside — the error bound, stated rather than implied — and evidence names the
+-- log entries it came from, so any proposal can be traced back to the page.
+CREATE TABLE IF NOT EXISTS photo_proposals(
+  photoId        INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+  date           TEXT NOT NULL,
+  dateSource     TEXT NOT NULL,
+  latitude       REAL, longitude REAL,
+  positionSource TEXT,
+  evidence       TEXT NOT NULL,
+  spanHours      REAL,
+  confidence     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS photo_proposals_date ON photo_proposals(date);
+
 -- ocr is its own column, not part of caption, because they answer different
 -- questions. caption describes a photo (title, description, dominant colour);
 -- ocr is what is printed inside it. Folding them together made a search for

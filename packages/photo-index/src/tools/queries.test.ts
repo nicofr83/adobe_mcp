@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { searchPhotos } from './queries.ts';
+import { getPhoto, searchPhotos } from './queries.ts';
 
 /**
  * Two photos that separate the two questions a word can ask.
@@ -19,7 +19,15 @@ beforeEach(() => {
       id INTEGER PRIMARY KEY, path TEXT, folder TEXT, albumPath TEXT, groupName TEXT,
       year INTEGER, month INTEGER, day INTEGER, sequence INTEGER,
       rating INTEGER, aestheticsScore INTEGER, city TEXT, country TEXT);
-    CREATE TABLE photo_people(photoId INTEGER, personId INTEGER);
+    CREATE TABLE photo_people(photoId INTEGER, personId INTEGER, x REAL, y REAL, w REAL, h REAL);
+    CREATE TABLE photo_tags(photoId INTEGER, tagId INTEGER, confidence INTEGER);
+    CREATE TABLE tags(id INTEGER PRIMARY KEY, name TEXT, kind TEXT);
+    CREATE TABLE albums(id INTEGER PRIMARY KEY, path TEXT);
+    CREATE TABLE photo_albums(photoId INTEGER, albumId INTEGER);
+    CREATE TABLE photo_proposals(
+      photoId INTEGER PRIMARY KEY, date TEXT NOT NULL, dateSource TEXT NOT NULL,
+      latitude REAL, longitude REAL, positionSource TEXT, evidence TEXT NOT NULL,
+      spanHours REAL, confidence TEXT NOT NULL);
     CREATE TABLE people(id INTEGER PRIMARY KEY, name TEXT);
     CREATE VIRTUAL TABLE photos_fts USING fts5(
       path, groupName, albumPath, place, people, tags, caption, ocr,
@@ -101,5 +109,35 @@ describe('searchPhotos text filters', () => {
     // "Gigi" appears in photo 1's path and album, never in its caption.
     expect(ids({ inImage: 'Gigi' })).toEqual([]);
     expect(ids({ text: 'Gigi' })).toEqual([1]);
+  });
+});
+
+describe('getPhoto, on a photograph dated from the logbook', () => {
+  it('reports the proposal apart from the photo, with its evidence and error bound', () => {
+    // Never merged into captureDate. A reader has to be able to tell an inferred
+    // date from a camera's own reading without knowing how the index was built.
+    db.prepare(
+      `INSERT INTO photo_proposals(photoId, date, dateSource, latitude, longitude,
+                                   positionSource, evidence, spanHours, confidence)
+       VALUES (1, '1999-12-04', 'logbook-bracket', 14.25, -41.55,
+               'logbook-interpolated', '["logbook/p024/003","logbook/p024/004"]', 12.5, 'proposed')`,
+    ).run();
+
+    const photo = getPhoto(db, 1);
+    expect(photo?.['captureDate']).not.toBe('1999-12-04');
+    expect(photo?.['proposal']).toEqual({
+      date: '1999-12-04',
+      dateSource: 'logbook-bracket',
+      latitude: 14.25,
+      longitude: -41.55,
+      positionSource: 'logbook-interpolated',
+      evidence: ['logbook/p024/003', 'logbook/p024/004'],
+      spanHours: 12.5,
+      confidence: 'proposed',
+    });
+  });
+
+  it('offers no proposal field at all for a photo that carries its own date', () => {
+    expect(getPhoto(db, 2)).not.toHaveProperty('proposal');
   });
 });

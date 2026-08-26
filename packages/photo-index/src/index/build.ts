@@ -8,6 +8,7 @@ import { snapshotCatalog } from '../catalog/snapshot.ts';
 import { loadConfig, paths, type Config } from '../config.ts';
 import type { ManifestEntry, PhotoRecord } from '../domain/types.ts';
 import { ftsOcr, loadContent } from './content.ts';
+import { loadProposals } from './dating.ts';
 import { buildAlbumIndex, toPhotoRecord } from './extract.ts';
 import { SCHEMA } from './schema.ts';
 
@@ -133,7 +134,7 @@ export async function buildIndex(config: Config = loadConfig()): Promise<void> {
   const db = new Database(config.indexPath);
   try {
     db.exec(SCHEMA);
-    writeAll(db, records, classic, watermark, paths.contentDb(config));
+    writeAll(db, records, classic, watermark, paths.contentDb(config), paths.datingDb(config));
     log(`index written: ${config.indexPath}`);
   } finally {
     db.close();
@@ -146,6 +147,7 @@ function writeAll(
   classic: ReadonlyMap<string, { rating: number | null; keywords: readonly string[] }>,
   watermark: number,
   contentPath: string,
+  datingPath: string,
 ): void {
   const insertPhoto = db.prepare(`
     INSERT INTO photos(cloudAssetId, path, folder, albumPath, groupName, year, month, day,
@@ -181,6 +183,12 @@ function writeAll(
     `INSERT INTO photos_fts(rowid, path, groupName, albumPath, place, people, tags, caption, ocr)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
+  const insertProposal = db.prepare(
+    `INSERT INTO photo_proposals(photoId, date, dateSource, latitude, longitude,
+                                 positionSource, evidence, spanHours, confidence)
+     VALUES (@photoId, @date, @dateSource, @latitude, @longitude,
+             @positionSource, @evidence, @spanHours, @confidence)`,
+  );
 
   // The content store (OCR text, dominant colour) is a separate, optional pass — a
   // fresh clone must still produce a working index before anyone has run it.
@@ -189,6 +197,15 @@ function writeAll(
     contentBySha === null
       ? 'no content store: no OCR text and no colour, title and description still indexed'
       : `content store loaded: OCR and colour available for ${contentBySha.size} photos`,
+  );
+
+  // Dating is an optional pass over an optional corpus, like content: a fresh
+  // clone must produce a working index before anyone has transcribed a logbook.
+  const proposals = loadProposals(datingPath);
+  log(
+    proposals === null
+      ? 'no dating store: photos without a capture date stay undated'
+      : `dating store loaded: ${proposals.size} proposals, keyed by cloudAssetId`,
   );
 
   const run = db.transaction((rows: readonly PhotoRecord[]) => {
@@ -201,6 +218,24 @@ function writeAll(
         hasDevelop: record.hasDevelop ? 1 : 0,
       });
       const id = Number(info.lastInsertRowid);
+
+      // Joined on cloudAssetId, which the catalog assigns and nothing here
+      // reassigns — photos.id is minted by this very INSERT and would be a
+      // different number on the next build.
+      const proposal = proposals?.get(record.cloudAssetId);
+      if (proposal !== undefined) {
+        insertProposal.run({
+          photoId: id,
+          date: proposal.date,
+          dateSource: proposal.dateSource,
+          latitude: proposal.latitude,
+          longitude: proposal.longitude,
+          positionSource: proposal.positionSource,
+          evidence: JSON.stringify(proposal.evidence),
+          spanHours: proposal.spanHours,
+          confidence: proposal.confidence,
+        });
+      }
 
       const names = new Set<string>();
       for (const face of record.faces) {

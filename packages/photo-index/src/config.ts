@@ -43,6 +43,8 @@ export const paths = {
   classicSnapshot: (c: Config): string => path.join(c.targetRoot, 'work', 'mcp-classic.lrcat'),
   previewCache: (c: Config): string => path.join(c.targetRoot, 'work', 'mcp-previews'),
   contentDb: (c: Config): string => path.join(c.targetRoot, 'work', 'mcp-content.db'),
+  /** Proposals, never facts. Read-only to this package, written by packages/dating. */
+  datingDb: (c: Config): string => path.join(c.targetRoot, 'work', 'dating.db'),
   rawDecoded: (c: Config): string => path.join(c.targetRoot, 'work', 'raw-decoded'),
   thumbScratch: (c: Config): string => path.join(c.targetRoot, 'work', 'content-thumbs'),
 };

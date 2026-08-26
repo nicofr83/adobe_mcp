@@ -2,7 +2,16 @@ import type { Annotation } from './annotations.ts';
 import { distributeTimestamps, interpolatePosition, type TimedFix } from './interpolate.ts';
 
 export interface AlbumPhoto {
-  readonly id: number;
+  /**
+   * The cloud catalog's asset id, not the index's row id.
+   *
+   * `build-index` deletes mcp-index.db and rebuilds it, so `photos.id` is
+   * reassigned on every build. A proposal keyed by it would silently reattach
+   * itself to a different photograph the first time the index was rebuilt —
+   * and a wrong date that looks right is the failure this whole package is
+   * built to avoid. `cloudAssetId` comes from the catalog and does not move.
+   */
+  readonly id: string;
   /** Position in the album's file order — the scan order, which for a roll of film is the shooting order. */
   readonly ordinal: number;
 }
@@ -18,7 +27,7 @@ export interface Window {
 }
 
 export interface Proposal {
-  readonly photoId: number;
+  readonly photoId: string;
   readonly date: string;
   readonly dateSource: 'logbook-bracket' | 'manual';
   readonly latitude: number | null;
@@ -35,17 +44,18 @@ export interface Proposal {
 }
 
 /**
- * A `dating` annotation's `target.id` for a photo must resolve to that photo's
- * numeric id. `target.id` is `string | number` by contract (see
- * `annotations.ts`), so a typo like `'photo-two'` would otherwise become `NaN`
- * — matching no photo, indistinguishable from an annotation that was never
- * read. Throws instead, naming both ids, the same way a malformed line in the
- * source file throws rather than vanishing silently.
+ * A `dating` annotation's `target.id` for a photo is its `cloudAssetId`.
+ *
+ * `target.id` is `string | number` by contract (see `annotations.ts`) because
+ * other target types are numbered; a photo is not one of them. An empty id
+ * would match no photo and be indistinguishable from an annotation that was
+ * never read, so it throws instead, the same way a malformed line in the source
+ * file throws rather than vanishing silently.
  */
-function toPhotoId(annotation: Annotation): number {
+function toPhotoId(annotation: Annotation): string {
   const raw = annotation.target.id;
-  const id = typeof raw === 'number' ? raw : Number(raw);
-  if (!Number.isFinite(id)) {
+  const id = String(raw).trim();
+  if (id === '') {
     throw new Error(
       `annotation ${annotation.id} has a malformed photo target id: ${JSON.stringify(raw)}`,
     );
@@ -54,8 +64,8 @@ function toPhotoId(annotation: Annotation): number {
 }
 
 /** Hand datings, keyed by photo id. They outrank every computed value. */
-function handDatings(annotations: readonly Annotation[]): Map<number, string> {
-  const out = new Map<number, string>();
+function handDatings(annotations: readonly Annotation[]): Map<string, string> {
+  const out = new Map<string, string>();
   for (const a of annotations) {
     if (a.kind !== 'dating' || a.target.type !== 'photo') continue;
     const value = a.value as { date?: unknown };

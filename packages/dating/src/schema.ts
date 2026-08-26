@@ -8,7 +8,10 @@
  */
 export const DATING_SCHEMA = `
 CREATE TABLE IF NOT EXISTS proposals(
-  photoId        INTEGER PRIMARY KEY,
+  -- The cloud catalog's asset id. NOT mcp-index's photos.id: build-index deletes
+  -- that database and rebuilds it, reassigning every row id, so a proposal keyed
+  -- by it would reattach itself to a different photograph on the next build.
+  photoId        TEXT PRIMARY KEY,
   date           TEXT,
   dateSource     TEXT NOT NULL,   -- logbook-bracket | manual
   latitude       REAL, longitude REAL,

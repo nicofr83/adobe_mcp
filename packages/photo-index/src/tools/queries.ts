@@ -250,12 +250,30 @@ export function getPhoto(db: Database.Database, id: number): Record<string, unkn
     )
     .all(id);
 
+  // Its own field, never merged into captureDate. A reader has to be able to
+  // tell a date inferred from the logbook from a date the camera recorded,
+  // without knowing how this index was built — and `evidence` is what lets them
+  // go and check it against the page.
+  const proposal = db
+    .prepare<[number], {
+      date: string; dateSource: string; latitude: number | null; longitude: number | null;
+      positionSource: string | null; evidence: string; spanHours: number | null; confidence: string;
+    }>(
+      `SELECT date, dateSource, latitude, longitude, positionSource, evidence,
+              spanHours, confidence
+         FROM photo_proposals WHERE photoId = ?`,
+    )
+    .get(id);
+
   return {
     ...photo,
     people,
     keywords: tags.filter((t) => t.kind === 'user').map((t) => t.name),
     aiTags: tags.filter((t) => t.kind === 'ai').map((t) => ({ name: t.name, confidence: t.confidence })),
     albums: albums.map((a) => a.path),
+    ...(proposal === undefined
+      ? {}
+      : { proposal: { ...proposal, evidence: JSON.parse(proposal.evidence) as string[] } }),
   };
 }
 

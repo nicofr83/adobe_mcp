@@ -49,7 +49,7 @@ function proposeDates(): void {
     for (const album of albums) {
       const window = windowForAlbum(documents, album.albumPath);
       const photos = index.prepare(
-        `SELECT id, coalesce(sequence, id) AS ordinal FROM photos
+        `SELECT cloudAssetId AS id, coalesce(sequence, id) AS ordinal FROM photos
           WHERE albumPath = ? AND ${undated}
           ORDER BY path`,
       ).all(album.albumPath) as AlbumPhoto[];
