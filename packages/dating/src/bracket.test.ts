@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
-import { placeTermsFor, windowForAlbum } from './bracket.ts';
+import { placeTermsFor, windowForAlbum, yearsForAlbum } from './bracket.ts';
 
 /**
  * Only the columns `windowForAlbum` actually queries — not the full
@@ -96,5 +96,54 @@ describe('windowForAlbum', () => {
     const window = windowForAlbum(db, '1998-1999/1999-03 Lisboa Madere');
     expect(window?.from).toBe(Date.parse('1999-08-04T08:00:00Z'));
     expect(window?.to).toBe((window?.from ?? 0) + 3.6e6);
+  });
+});
+
+describe('yearsForAlbum', () => {
+  it('reads the year off the album, which is the one part of the name that is a date', () => {
+    // The album prefix is not a month and not a rank — but its first four digits
+    // are a year, and the parent folder carries the range the year sits in.
+    expect(yearsForAlbum('2000-2001/2000-09 Ste Lucie')).toEqual([2000, 2000]);
+  });
+
+  it('falls back to the parent range when the album itself names no year', () => {
+    expect(yearsForAlbum('2000-2001/Union')).toEqual([2000, 2001]);
+  });
+
+  it('is null when nothing in the path is a year', () => {
+    expect(yearsForAlbum('divers/Union')).toBeNull();
+  });
+});
+
+describe('windowForAlbum, when the boat visited the same place twice', () => {
+  const twoVisits = () => fixture([
+    { id: 'a1', date: '2000-09-03', time: '09:00', latitude: 14.0, longitude: -61.0, placeName: 'Ste Lucie' },
+    { id: 'a2', date: '2000-09-05', time: '18:00', latitude: 14.1, longitude: -61.1, remark: 'Ste Lucie, mouillage' },
+    { id: 'b1', date: '2002-04-11', time: '10:00', latitude: 14.0, longitude: -61.0, remark: 'retour Ste Lucie' },
+  ]);
+
+  it('keeps only the visit the album is named for', () => {
+    // Min-to-max over both visits spanned 1 588 days on the real data. A photo
+    // placed anywhere inside four years is not dated at all.
+    const w = windowForAlbum(twoVisits(), '2000-2001/2000-09 Ste Lucie');
+    expect(w).not.toBeNull();
+    expect((w!.to - w!.from) / 86400000).toBeLessThan(10);
+    expect(w!.fixes.map((f) => f.id)).toEqual(['a1', 'a2']);
+  });
+
+  it('picks the other visit for the album named after it', () => {
+    const w = windowForAlbum(twoVisits(), '2002/2002-19 Ste Lucie');
+    expect(w!.fixes.map((f) => f.id)).toEqual(['b1']);
+  });
+
+  it('splits a year into visits and takes the densest, not the whole year', () => {
+    const db = fixture([
+      { id: 'c1', date: '2000-02-01', latitude: 1, longitude: 1, remark: 'Union' },
+      { id: 'c2', date: '2000-08-01', latitude: 2, longitude: 2, remark: 'Union' },
+      { id: 'c3', date: '2000-08-03', latitude: 3, longitude: 3, remark: 'Union' },
+      { id: 'c4', date: '2000-08-04', latitude: 4, longitude: 4, remark: 'Union' },
+    ]);
+    const w = windowForAlbum(db, '2000-2001/2000-08 Union');
+    expect(w!.fixes.map((f) => f.id)).toEqual(['c2', 'c3', 'c4']);
   });
 });

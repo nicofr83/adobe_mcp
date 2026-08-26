@@ -28,15 +28,74 @@ export function placeTermsFor(albumPath: string): string[] {
  * Only entries carrying a coordinate can bound a window, since the whole point
  * is to interpolate a position inside it.
  */
+/**
+ * The years an album can belong to.
+ *
+ * The prefix `1999-03` is not a March and not a third leg — that argument is in
+ * `placeTermsFor` and it stands. But its first four digits are a year, and the
+ * parent folder is a year or a range of two. That much of the name is a date,
+ * and without it a place the boat visited twice brackets to the span between
+ * the visits: Ste Lucie came out 1 588 days wide on the real data.
+ */
+export function yearsForAlbum(albumPath: string): [number, number] | null {
+  const [parent, leaf] = albumPath.includes('/')
+    ? [albumPath.slice(0, albumPath.indexOf('/')), albumPath.slice(albumPath.indexOf('/') + 1)]
+    : ['', albumPath];
+
+  const own = /^(\d{4})\b/u.exec(leaf.trim());
+  if (own !== null) {
+    const year = Number(own[1]);
+    return [year, year];
+  }
+  const range = /^(\d{4})(?:\s*-\s*(\d{4}))?/u.exec(parent.trim());
+  if (range === null) return null;
+  const from = Number(range[1]);
+  return [from, range[2] === undefined ? from : Number(range[2])];
+}
+
+/** A gap this long between two mentions is two visits, not one stay. */
+const VISIT_GAP_DAYS = 21;
+
+/**
+ * The densest run of mentions, not the span between the first and the last.
+ *
+ * A place named in an album is a stay of days. Matching every mention of it in
+ * five years of logbook and taking min-to-max produced windows over a year
+ * wide, inside which an interpolated position means nothing.
+ */
+function densestVisit<T extends { date: string }>(matched: readonly T[]): T[] {
+  const clusters: T[][] = [];
+  let current: T[] = [];
+  for (const row of matched) {
+    const previous = current[current.length - 1];
+    const gap = previous === undefined
+      ? 0
+      : (Date.parse(row.date) - Date.parse(previous.date)) / 86400000;
+    if (previous !== undefined && gap > VISIT_GAP_DAYS) {
+      clusters.push(current);
+      current = [];
+    }
+    current.push(row);
+  }
+  if (current.length > 0) clusters.push(current);
+  return clusters.reduce((best, c) => (c.length > best.length ? c : best), clusters[0] ?? []);
+}
+
 export function windowForAlbum(db: Database.Database, albumPath: string): Window | null {
   const terms = placeTermsFor(albumPath);
   if (terms.length === 0) return null;
 
   const like = terms.map(() => '(lower(coalesce(remark, \'\')) LIKE ? OR lower(coalesce(placeName, \'\')) LIKE ?)').join(' OR ');
   const params = terms.flatMap((t) => [`%${t}%`, `%${t}%`]);
-  const matched = db.prepare(
-    `SELECT date, time FROM log_entries WHERE ${like} ORDER BY date, coalesce(time, '00:00')`,
-  ).all(...params) as { date: string; time: string | null }[];
+  const years = yearsForAlbum(albumPath);
+  const inYears = years === null ? '' : ' AND date >= ? AND date <= ?';
+  const yearParams = years === null ? [] : [`${years[0]}-01-01`, `${years[1]}-12-31`];
+  const all = db.prepare(
+    `SELECT date, time FROM log_entries WHERE (${like})${inYears}
+      ORDER BY date, coalesce(time, '00:00')`,
+  ).all(...params, ...yearParams) as { date: string; time: string | null }[];
+  if (all.length === 0) return null;
+  const matched = densestVisit(all);
   if (matched.length === 0) return null;
 
   const first = matched[0] as (typeof matched)[number];
