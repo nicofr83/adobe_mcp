@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Snapshot the sources git does not carry, every time the branch is pushed.
+# Never blocks the push: a failed backup is reported and the push continues.
+set -u
+repo=$(git rev-parse --show-toplevel)
+"$repo/tools/backup-sources.sh" || echo "pre-push: backup échoué, push poursuivi" >&2
+exit 0

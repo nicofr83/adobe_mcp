@@ -170,6 +170,38 @@ Funicula's**: its entries run 9 July 1998 to 24 December 2002 and stop there,
 which is why no album after 2002 brackets against it. The 2003-2004 crossing is
 in the web galleries (`web/2003/*`), not in that book.
 
+## Backups — what git does not carry
+
+The repository is 1.4 MB of code and documentation. What it excludes on purpose
+is either irreplaceable or already paid for, and until 2026-08-26 no copy of it
+existed anywhere:
+
+| Excluded from git | Size | Why it matters |
+|---|---|---|
+| `docs/journal de bord/`, `docs/ma vie/` | 50 MB | The two scanned notebooks. The only copies in existence. |
+| `docs/web_site/` | 314 MB | The cuvillier.net dump. |
+| `work/documents.db` → `page_replies` | 327 KB | 205 model readings of those pages — $12 of API and two hours. |
+
+Everything else derives from those for free: `log_entries` and `passages` via
+`npm run reparse`, the photo index from the catalogs, the dating proposals from
+both. Losing the derived stores costs compute; losing the table above costs
+money, or the material itself.
+
+`tools/backup-sources.sh` snapshots them into
+`/Users/nico/projects/adobe_mcp.backup/<YYYY-MM-DD_HHMMSS>/`, keeping the **five
+most recent**. It runs from `tools/git-hooks/pre-push`, so **every push to the
+branch takes a snapshot first** — enabled with `git config core.hooksPath
+tools/git-hooks`, which a fresh clone must set again. A failed backup reports and
+lets the push through rather than blocking it.
+
+On APFS the copies are clones: 366 MB apparent, near-zero bytes on disk, instant.
+`documents.db` is taken with SQLite's `.backup` rather than `cp`, because a live
+WAL database copied byte for byte cannot be trusted.
+
+**It is the same physical disk as the original.** That covers an accidental
+delete and a bad edit. It does not cover the drive failing, and the scans deserve
+a copy that leaves this machine.
+
 ## Conventions
 
 - TypeScript strict, no `any` outside external untyped data.
