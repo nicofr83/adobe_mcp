@@ -131,6 +131,14 @@ through a read-only handle exactly as it reads the content store, and never
 writes into it. A proposed date must never become indistinguishable from an EXIF
 reading.
 
+Beside `proposals` it holds `unresolved`, one row per photograph the pass could
+not date, carrying the reason: `not-a-stay`, `album-not-in-logbook`,
+`no-place-in-name`, `out-of-logbook-period`. A missing proposal on its own says
+nothing — the reason is knowable only while the decision is being taken. A photo
+appears in exactly one of the two tables. Both are derived and rebuilt by every
+pass, so nothing hand-written belongs in either; corrections go to
+`data/annotations/`.
+
 ## Tools
 
 | Tool | Arguments | Returns |
