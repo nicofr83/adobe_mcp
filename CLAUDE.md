@@ -14,7 +14,9 @@ Docs and code are written in English. Conversation is French.
 
 ```
 CLAUDE.md            this file — project context, kept current
+.claude/skills/      project skills — `sqlite` maps the four stores and their joins
 mcp_spec.md          MCP server specification
+frontend_spec.md     the interface over the proposals and the doubts — not started
 content_index_spec.md  visual content layer specification
 packages/
   photo-index/       phases 2-3 — the photo index and its MCP server
