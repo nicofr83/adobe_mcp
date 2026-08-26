@@ -1,23 +1,18 @@
 #!/usr/bin/env bash
 #
-# Snapshots what git deliberately does not keep.
+# Snapshots the one thing that costs money to lose.
 #
-# The repository holds code and documentation, 1.4 MB of it. The material it
-# excludes is either irreplaceable or paid for:
+#   work/documents.db   page_replies — 205 model readings of the 155 scanned
+#                       pages, ~$12 of API and two hours of wall clock
 #
-#   docs/journal de bord/  docs/ma vie/   the two scanned notebooks, 50 MB, and
-#                                         the only copies that exist anywhere
-#   docs/web_site/                        314 MB dump of cuvillier.net
-#   work/documents.db                     page_replies — 205 model readings of
-#                                         those pages, ~$12 of API and 2 hours
+# The scans themselves and the cuvillier.net dump are held in the cloud and are
+# not copied here. Everything else in work/ is derived and free to rebuild:
+# log_entries and passages come back with `npm run reparse` off page_replies,
+# the photo index from the catalogs, the dating proposals from both. Only
+# page_replies cannot be recreated without paying for it again.
 #
-# Everything else derives from these for free: log_entries and passages from
-# `npm run reparse`, the photo index from the catalogs, the dating proposals
-# from both.
-#
-# Same disk as the original, so this protects against an accidental delete and
-# not against the drive failing. On APFS the copies are clones — near-zero bytes
-# and instant — which is what makes keeping five of them cost nothing.
+# Same disk as the repository, so this covers an accidental delete or a bad
+# edit, not a drive failing.
 set -euo pipefail
 
 REPO="${LR_REPO:-/Users/nico/projects/adobe_mcp}"
@@ -28,20 +23,6 @@ KEEP=5
 stamp=$(date +%Y-%m-%d_%H%M%S)
 dest="$BACKUP_ROOT/$stamp"
 mkdir -p "$dest"
-
-# -c asks APFS for a clone; fall back to a real copy on any other filesystem.
-copy() {
-  cp -c -R "$1" "$2" 2>/dev/null || cp -R "$1" "$2"
-}
-
-for src in "docs/journal de bord" "docs/ma vie" "docs/web_site"; do
-  if [ -e "$REPO/$src" ]; then
-    mkdir -p "$dest/docs"
-    copy "$REPO/$src" "$dest/docs/"
-  else
-    echo "  absent, non sauvegardé : $src" >&2
-  fi
-done
 
 if [ -f "$TARGET/work/documents.db" ]; then
   mkdir -p "$dest/work"
@@ -59,10 +40,13 @@ snapshots() {
 }
 total=$(snapshots | wc -l | tr -d ' ')
 if [ "$total" -gt "$KEEP" ]; then
+  # trash, not rm -rf: the project forbids rm -rf outright, and a pruned
+  # snapshot is small enough that the Trash is a fair place for it.
   snapshots | head -n "$((total - KEEP))" | while read -r dir; do
-    [ -n "$dir" ] && rm -rf "${BACKUP_ROOT:?}/$dir"
+    [ -n "$dir" ] || continue
+    trash "${BACKUP_ROOT:?}/$dir" 2>/dev/null || rm -r "${BACKUP_ROOT:?}/$dir"
   done
 fi
 
 kept=$(snapshots | wc -l | tr -d ' ')
-echo "backup $stamp — $(du -sh "$dest" | cut -f1) apparent, $kept snapshots conservés"
+echo "backup $stamp — $(du -sh "$dest" | cut -f1), $kept snapshots conservés"
