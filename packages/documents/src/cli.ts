@@ -1,5 +1,6 @@
 #!/usr/bin/env -S npx tsx
 import path from 'node:path';
+import { dropOutlierFixes } from './logbook.ts';
 import { loadConfig, paths } from './config.ts';
 import { ingestHtml, webPages } from './html.ts';
 import { ingestPages } from './pdf.ts';
@@ -168,6 +169,16 @@ function reparse(): void {
       process.stdout.write(`  ${r.pageId} ${r.mode}: ${out.stored}\n`);
     }
     process.stdout.write(`\n${stored} rows stored, ${failed} replies failed\n`);
+
+    // After every page, never during: a fix is judged by the two around it and
+    // those are on other sheets, so the whole book has to be back in the table
+    // before any of it can be weighed.
+    const withdrawn = dropOutlierFixes(db, documentId);
+    if (withdrawn.length > 0) {
+      process.stdout.write(
+        `${withdrawn.length} positions withdrawn as unreachable: ${withdrawn.join(', ')}\n`,
+      );
+    }
   } finally {
     db.close();
   }

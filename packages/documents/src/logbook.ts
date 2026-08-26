@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { findOutliers } from './plausibility.ts';
 import { parsePositionPair } from './position.ts';
 import type { TableRow } from './table.ts';
 
@@ -371,4 +372,49 @@ export function refreshPageSpan(db: Database.Database, pageId: string): void {
     located[located.length - 1]?.latitude ?? null, located[located.length - 1]?.longitude ?? null,
     pageId,
   );
+}
+
+/**
+ * Un-reads the positions that no boat could have sailed to.
+ *
+ * A whole-table pass, and it has to be: a fix is judged by the two around it,
+ * and those live on other pages. `toLogEntry` sees one ruled line and can only
+ * check that a position is well formed — `18.25 164.36` is perfectly well
+ * formed, and it is in the Pacific.
+ *
+ * The row survives and so does the cell; only the reading of it is withdrawn.
+ * The text goes back to `placeName`, which is where a Position cell nobody has
+ * managed to read belongs, so the next parser to improve can try again.
+ *
+ * Reading order, not clock order: page ordinal then seq is the order the pen
+ * went down the page, and it is the order the boat actually moved in. Sorting
+ * by the parsed timestamp would let a mis-read day shuffle the track and then
+ * convict the fixes for arriving out of sequence.
+ */
+export function dropOutlierFixes(db: Database.Database, documentId?: string): string[] {
+  const rows = db.prepare(
+    `SELECT l.id, l.date, l.time, l.latitude AS lat, l.longitude AS lon
+       FROM log_entries l JOIN pages p ON p.id = l.pageId
+      WHERE l.latitude IS NOT NULL
+        AND (@documentId IS NULL OR p.documentId = @documentId)
+      ORDER BY p.documentId, p.ordinal, l.seq`,
+  ).all({ documentId: documentId ?? null }) as
+    { id: string; date: string; time: string | null; lat: number; lon: number }[];
+
+  // Noon for a line that carries no clock. It never convicts anything on its
+  // own — two fixes an equal number of hours apart give zero elapsed time, and
+  // findOutliers treats a leg of zero hours as no evidence.
+  const outliers = findOutliers(rows.map((r) => ({
+    id: r.id, at: `${r.date}T${r.time ?? '12:00'}:00Z`, lat: r.lat, lon: r.lon,
+  })));
+
+  const withdraw = db.prepare(
+    `UPDATE log_entries
+        SET latitude = NULL, longitude = NULL,
+            placeName = coalesce(placeName, rawPosition), rawPosition = NULL
+      WHERE id = ?`,
+  );
+  const run = db.transaction(() => { for (const id of outliers) withdraw.run(id); });
+  run();
+  return outliers;
 }

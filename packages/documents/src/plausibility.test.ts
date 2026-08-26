@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkRun, haversineKm, type Fix } from './plausibility.ts';
+import { checkRun, findOutliers, haversineKm, type Fix } from './plausibility.ts';
 
 const fix = (id: string, at: string, lat: number, lon: number): Fix => ({ id, at, lat, lon });
 
@@ -70,5 +70,56 @@ describe('checkRun', () => {
       real[1] as Fix,
     ];
     expect(checkRun(withGap)).toEqual([]);
+  });
+});
+
+describe('findOutliers', () => {
+  const fix = (id: string, at: string, lat: number, lon: number): Fix => ({ id, at, lat, lon });
+
+  it('names the fix that cannot be reached from before and cannot reach after', () => {
+    // `18.25 164.36` was read as 18°25'N 164°36'W, in the Pacific, between two
+    // Caribbean fixes an hour apart. checkRun flags both legs and refuses to
+    // say which end is wrong, which is right when only one leg is bad. With
+    // both legs impossible the middle fix is the only common term.
+    expect(findOutliers([
+      fix('a', '2002-03-12T17:00:00Z', 18.40, -64.55),
+      fix('bad', '2002-03-12T18:00:00Z', 18.42, -164.60),
+      fix('c', '2002-03-12T19:00:00Z', 18.45, -64.50),
+    ])).toEqual(['bad']);
+  });
+
+  it('names nobody when every leg is sailable', () => {
+    expect(findOutliers([
+      fix('a', '2002-03-12T00:00:00Z', 18.40, -64.55),
+      fix('b', '2002-03-12T06:00:00Z', 18.60, -64.80),
+      fix('c', '2002-03-12T12:00:00Z', 18.80, -65.00),
+    ])).toEqual([]);
+  });
+
+  it('leaves a pair alone when only one of the two legs is impossible', () => {
+    // One bad leg has two possible authors and the arithmetic cannot choose.
+    // Dropping a position that may be the right one loses a fix the dating
+    // depends on; leaving both is recoverable, and checkRun already reports it.
+    expect(findOutliers([
+      fix('a', '2002-03-12T00:00:00Z', 18.40, -64.55),
+      fix('b', '2002-03-12T01:00:00Z', 28.40, -64.55),
+      fix('c', '2002-03-12T20:00:00Z', 28.45, -64.50),
+    ])).toEqual([]);
+  });
+
+  it('never blames an endpoint, which has only one leg to judge it by', () => {
+    expect(findOutliers([
+      fix('first', '2002-03-12T00:00:00Z', 48.40, -4.55),
+      fix('b', '2002-03-12T01:00:00Z', 18.40, -64.55),
+      fix('c', '2002-03-12T07:00:00Z', 18.60, -64.80),
+    ])).toEqual([]);
+  });
+
+  it('judges across a fix that carries no usable time', () => {
+    expect(findOutliers([
+      fix('a', '2002-03-12T17:00:00Z', 18.40, -64.55),
+      fix('bad', '2002-03-12T18:00:00Z', 18.42, -164.60),
+      fix('c', '2002-03-12T19:00:00Z', 18.45, -64.50),
+    ], 15)).toEqual(['bad']);
   });
 });

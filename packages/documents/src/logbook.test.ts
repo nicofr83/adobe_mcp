@@ -4,7 +4,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDocumentStore, putDocument, putPage } from './store.ts';
 import {
-  pageYear, parseLogDate, putLogEntry, refreshPageSpan, toLogEntries, toLogEntry,
+  dropOutlierFixes, pageYear, parseLogDate, putLogEntry, refreshPageSpan,
+  toLogEntries, toLogEntry,
 } from './logbook.ts';
 import type { TableRow } from './table.ts';
 
@@ -424,5 +425,53 @@ describe('pageYear', () => {
 
   it('refuses a year outside the voyage rather than adopting it', () => {
     expect(pageYear([row('25.1.09')])).toBeNull();
+  });
+});
+
+describe('dropOutlierFixes', () => {
+  it('gives back the cell as a place name when the fix it held cannot be sailed to', () => {
+    // `18.25 164.36` reads as 18°25'N 164°36'W, the Pacific, an hour after and
+    // an hour before two Caribbean anchorages. The row stays and the cell stays
+    // — it is still what the page says — but it goes back to being text nobody
+    // has managed to read, which is honest, rather than a position.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'outlier-test-'));
+    try {
+      const db = openDocumentStore(path.join(dir, 'documents.db'));
+      putDocument(db, {
+        id: 'logbook', kind: 'handwritten', title: 'x', author: null,
+        sourcePath: 'x.pdf', pageCount: 1, sha256: 'a',
+      });
+      putPage(db, {
+        id: 'logbook/p048', documentId: 'logbook', ordinal: 48,
+        imagePath: 'x.jpg', width: 792, height: 1304, rotation: 0,
+      });
+      for (const [seq, time, lat, lon, raw] of [
+        [1, '17:00', 18.40, -64.55, '18.24N 64.33W'],
+        [2, '18:00', 18.42, -164.60, '18.25 164.36'],
+        [3, '19:00', 18.45, -64.50, '18.27N 64.30W'],
+      ] as const) {
+        putLogEntry(db, {
+          id: `logbook/p048/${String(seq).padStart(3, '0')}`, pageId: 'logbook/p048',
+          seq, date: '2002-03-12', time, latitude: lat, longitude: lon,
+          rawPosition: raw, placeName: null, heading: null, wind: null, baro: null,
+          engineHours: null, remark: null,
+          fixConfidence: 'transcribed', remarkConfidence: 'transcribed',
+        });
+      }
+
+      expect(dropOutlierFixes(db)).toEqual(['logbook/p048/002']);
+      const row = db.prepare(
+        'SELECT latitude, longitude, rawPosition, placeName FROM log_entries WHERE id = ?',
+      ).get('logbook/p048/002') as Record<string, unknown>;
+      expect(row).toEqual({
+        latitude: null, longitude: null, rawPosition: null, placeName: '18.25 164.36',
+      });
+      // The two it was judged against keep theirs.
+      expect(db.prepare('SELECT count(*) n FROM log_entries WHERE latitude IS NOT NULL').get())
+        .toEqual({ n: 2 });
+      db.close();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

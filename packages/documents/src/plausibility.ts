@@ -62,3 +62,37 @@ export function checkRun(
   }
   return flags;
 }
+
+/**
+ * The fixes that are wrong, as opposed to the legs that are impossible.
+ *
+ * `checkRun` reports a pair and refuses to say which end is at fault, and that
+ * is right: one impossible leg has two possible authors and the arithmetic
+ * cannot choose. But a fix that cannot be reached from the one before it AND
+ * cannot reach the one after it is the only term the two legs have in common.
+ * `18.25 164.36` was read as 18°25′N 164°36′W — the Pacific, an hour after and
+ * an hour before two Caribbean anchorages — and nothing but its own two legs
+ * was needed to convict it.
+ *
+ * Endpoints are never named: they have one leg, and one leg is a pair.
+ */
+export function findOutliers(
+  fixes: readonly Fix[],
+  maxKnots: number = DEFAULT_MAX_KNOTS,
+): string[] {
+  const located = fixes.filter((f): f is Fix & { lat: number; lon: number } =>
+    f.lat !== null && f.lon !== null && Number.isFinite(Date.parse(f.at)));
+  const impossible = (from: Fix, to: Fix): boolean => {
+    const hours = (Date.parse(to.at) - Date.parse(from.at)) / 3.6e6;
+    if (hours <= 0) return false;
+    return haversineKm(from, to) / hours / KM_PER_NM > maxKnots;
+  };
+  const out: string[] = [];
+  for (let i = 1; i < located.length - 1; i += 1) {
+    const before = located[i - 1] as Fix;
+    const here = located[i] as Fix;
+    const after = located[i + 1] as Fix;
+    if (impossible(before, here) && impossible(here, after)) out.push(here.id);
+  }
+  return out;
+}

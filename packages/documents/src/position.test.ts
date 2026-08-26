@@ -118,3 +118,78 @@ describe('parsePositionPair, when the hemisphere letter is misread', () => {
     });
   });
 });
+
+describe('parsePositionPair, when the page omits the hemisphere', () => {
+  // 201 cells came out of the transcription as place names because no letter
+  // was written beside the figures. Read as north and west they all fall inside
+  // the voyage: 5-50 N, 85-0 W, not one outside. The book never leaves the
+  // western Atlantic — of the positions that do carry letters, none is south
+  // and none is east — so the letter is the only thing missing, not the fact.
+  it('reads a bare pair as north and west', () => {
+    expect(parsePositionPair('38.41 / 9.16')).toEqual({
+      lat: 38 + 41 / 60, lon: -(9 + 16 / 60),
+    });
+  });
+
+  it('reads a pair where only the latitude is lettered', () => {
+    expect(parsePositionPair('38.25.6N 9.02.0')).toEqual({
+      lat: 38 + 25.6 / 60, lon: -(9 + 2 / 60),
+    });
+  });
+
+  it('reads degrees and minutes joined by a dash', () => {
+    expect(parsePositionPair('Départ Alcantara / 38-41, 9-15W / Arrivée à Cascais')).toEqual({
+      lat: 38 + 41 / 60, lon: -(9 + 15 / 60),
+    });
+  });
+
+  it('reads a pair written inside a sentence', () => {
+    expect(parsePositionPair('Sud du Tage 38.41/9.05W')).toEqual({
+      lat: 38 + 41 / 60, lon: -(9 + 5 / 60),
+    });
+  });
+
+  it('reads a colon between degrees and minutes', () => {
+    expect(parsePositionPair('33:03 N 16.15.5W')).toEqual({
+      lat: 33 + 3 / 60, lon: -(16 + 15.5 / 60),
+    });
+  });
+
+  it('still refuses a place name that happens to carry a figure', () => {
+    // `Sud 1.5m Sesimbra` is a depth and a village. One figure pair is not a
+    // position, and inventing a longitude for it would be worse than leaving
+    // the cell as the place name it is.
+    expect(parsePositionPair('Sud 1.5m Sesimbra')).toBeNull();
+    expect(parsePositionPair('Arrivée Cascais')).toBeNull();
+  });
+});
+
+describe('parsePositionPair, on a token that would swallow the next number', () => {
+  it('does not let the fraction of a minute cross a space', () => {
+    // `18.25 164.36` was read as 18 degrees 25.16 minutes and 4 degrees 36
+    // minutes: the optional fraction group jumped the space and took the `16`
+    // off the longitude, leaving `4.36` behind. Degrees and minutes may be
+    // parted by a space, a dash or a colon; the fraction of a minute is only
+    // ever written after a point.
+    expect(parsePositionPair('18.25 164.36')).toEqual({
+      lat: 18 + 25 / 60, lon: -(164 + 36 / 60),
+    });
+  });
+
+  it('still reads a fraction written after a point', () => {
+    expect(parsePositionPair('38 39.5N, 9 18.94W')).toEqual({
+      lat: 38 + 39.5 / 60, lon: -(9 + 18.94 / 60),
+    });
+  });
+});
+
+describe('parsePositionPair, when the pen left a space after the point', () => {
+  it('reads degrees and minutes parted by a point and a space', () => {
+    // `18. 20.0 N 64.47.8` lost its degrees entirely and came out 20°00'N,
+    // 185 km from the anchorage either side of it. The coherence pass caught
+    // that, but a fix withdrawn is a fix lost: the cell was legible all along.
+    expect(parsePositionPair('18. 20.0 N 64.47.8')).toEqual({
+      lat: 18 + 20 / 60, lon: -(64 + 47.8 / 60),
+    });
+  });
+});

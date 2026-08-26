@@ -247,6 +247,47 @@ Two faults remain and are not this one:
 1999-12-05 carries 47 entries and that one looks real: two consecutive pages of
 the Atlantic crossing, half-hourly fixes.
 
+### Positions — 543 read, 654 after the rescan
+
+Told by Nicolas on 2026-08-26: the Position column often ended up in
+`placeName` because no hemisphere letter was written beside the figures, and a
+position has to be coherent with the ones before and after it. Both turned out
+to be true, and asking the table for its own extremes found more.
+
+**Three silent misreadings**, all in positions that were already stored:
+
+| Fault | Cell | Was read | Is |
+|---|---|---|---|
+| fraction of a minute limited to one digit | `38.50.46N` | 50.77 N | 38.84 N |
+| degrees never bounded | `1556.5N` | 556.08 N | 15.94 N |
+| `W` transcribed as `N` | `17.32N 62.23.9N` | 62.40 **E** | 62.40 W |
+
+Six cells were written with two decimals and four of them landed inside the
+voyage's own bounding box — `39.13.58N` read as 13.97 N put a Portuguese
+anchorage in the Caribbean, and nothing downstream could have told.
+
+**The pair scanner carries its own copy of the pattern.** Fixing
+`parseDegreesMinutes` alone changed nothing in the data: the scanner still cut a
+well-formed `50.46N` out of `38.50.46N`. The two patterns move together or not
+at all.
+
+**A missing letter is read as north and west.** Of the positions that carry
+letters, none is south and none is east — Portugal to the Caribbean and back,
+never out of the western Atlantic. Reading the letterless cells that way put all
+of them inside 5-50 N / 85-0 W, not one outside.
+
+**A fix that cannot be reached from the one before it and cannot reach the one
+after it is withdrawn**, by `dropOutlierFixes` at the end of `reparse`. One
+impossible leg has two possible authors and `checkRun` rightly refuses to
+choose; two impossible legs have one term in common. The row and the cell text
+stay — only the reading is taken back, into `placeName`, so a better parser can
+try again. Endpoints are never judged: they have one leg, and one leg is a pair.
+
+Net: **654 positions against 543**, none outside the voyage box, extremes
+10.05-42.53 N and 80.10-1.57 W. 92 cells still hold figures nobody has read —
+`1146N 6233W` with no separator at all, `41°11'290"`, minutes of 82 and 94, and
+the ones the scan left as `[illisible]`.
+
 ### Ghislaine alone at St Martin
 
 Told by Nicolas, and it is the counter-example to reading an album as one crew

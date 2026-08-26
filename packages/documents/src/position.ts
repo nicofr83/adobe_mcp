@@ -12,24 +12,28 @@
  * `50.46N` — 50 degrees 46 minutes, 1 300 km north, and nothing downstream
  * could tell. Six cells in the book are written that way.
  */
-const DM = /^\s*(\d{1,3})[.\s](\d{1,2})(?:[.\s](\d{1,2}))?\s*([NSEW])\s*$/iu;
+const DM = /^\s*(\d{1,3})[.\s](\d{1,2})(?:\.(\d{1,2}))?\s*([NSEW])\s*$/iu;
 
 /** A latitude cannot pass the pole, and a longitude cannot pass the antimeridian. */
 const MAX_DEGREES = { lat: 90, lon: 180 } as const;
 
-export function parseDegreesMinutes(raw: string): number {
-  const m = DM.exec(raw);
-  if (m === null) throw new Error(`unparseable position: ${JSON.stringify(raw)}`);
-  const degrees = Number(m[1]);
-  const minutes = Number(m[2]) + (m[3] === undefined ? 0 : Number(`0.${m[3]}`));
+type Axis = 'lat' | 'lon';
+
+/**
+ * Degrees, minutes and an axis into a signed decimal degree.
+ *
+ * The axis is passed in rather than read off the letter, because the letter is
+ * the one thing a cell most often omits — and when it is there it can be wrong.
+ */
+function toDecimal(
+  degrees: number, minutes: number, axis: Axis, negative: boolean, raw: string,
+): number {
   if (minutes >= 60) {
     throw new Error(
       `minutes >= 60 in ${JSON.stringify(raw)} — this is not degrees-and-minutes, ` +
         'so it was probably read as decimal degrees',
     );
   }
-  const hemisphere = (m[4] ?? '').toUpperCase();
-  const axis = hemisphere === 'N' || hemisphere === 'S' ? 'lat' : 'lon';
   // `1556.5N` is 15 degrees 56.5 minutes with the space lost, and `6451.5 W` is
   // 64 degrees 51.5 minutes. Read as 556 and 451 degrees they passed every test
   // there was, because degrees were never bounded at all.
@@ -40,7 +44,20 @@ export function parseDegreesMinutes(raw: string): number {
     );
   }
   const value = degrees + minutes / 60;
-  return hemisphere === 'S' || hemisphere === 'W' ? -value : value;
+  return negative ? -value : value;
+}
+
+export function parseDegreesMinutes(raw: string): number {
+  const m = DM.exec(raw);
+  if (m === null) throw new Error(`unparseable position: ${JSON.stringify(raw)}`);
+  const hemisphere = (m[4] ?? '').toUpperCase();
+  return toDecimal(
+    Number(m[1]),
+    Number(m[2]) + (m[3] === undefined ? 0 : Number(`0.${m[3]}`)),
+    hemisphere === 'N' || hemisphere === 'S' ? 'lat' : 'lon',
+    hemisphere === 'S' || hemisphere === 'W',
+    raw,
+  );
 }
 
 export function formatDegreesMinutes(value: number, axis: 'lat' | 'lon'): string {
@@ -63,37 +80,70 @@ export function formatDegreesMinutes(value: number, axis: 'lat' | 'lon'): string
 }
 
 /**
+ * One figure group: degrees, minutes, an optional fraction of a minute, and a
+ * hemisphere letter that is very often not written at all.
+ *
+ * The separator between degrees and minutes is whatever the pen produced that
+ * day — `38.41`, `38 41`, `38-41`, `33:03`. A leading minus is left outside the
+ * group on purpose: in `-9.20.24W` it is a sign the letter already carries, not
+ * a separator.
+ *
+ * The fraction of a minute is only ever written after a point, and letting it
+ * take a space too made a token eat its neighbour: `18.25 164.36` came out as
+ * 18 degrees 25.16 minutes and 4 degrees 36 minutes, having lifted the `16` off
+ * the front of the longitude.
+ */
+const TOKEN = /(\d{1,3})[.\s,:-]\s*(\d{1,2})(?:\.(\d{1,2}))?\s*([NSEW])?/giu;
+
+/**
  * Reads a whole Position cell, or returns null.
  *
  * Null is a normal answer, not an error: before the August 1999 departure the
  * column holds place names (`N Alcantara`, `Arrivée Cascais`) rather than
  * coordinates. Those belong in `placeName`, and the caller decides which.
+ *
+ * **Exactly two figure groups, or nothing.** `Sud 1.5m Sesimbra` is a depth and
+ * a village; inventing a longitude for it would be worse than leaving the cell
+ * as the place name it is. `9.15.8` on its own is half a fix and stays half.
+ *
+ * **A missing letter is read as north and west.** 201 cells were filed as place
+ * names for want of a letter; read this way all 99 that yield two clean groups
+ * fall inside 5-50 N and 85-0 W, not one outside. Of the positions that do
+ * carry letters, none is south and none is east — the boat sailed Portugal to
+ * the Caribbean and back, and never left the western Atlantic.
  */
 export function parsePositionPair(raw: string): { lat: number; lon: number } | null {
-  // Same shape as DM, and it has to stay that way. Fixing the fraction of a
-  // minute in DM alone changed nothing: this scanner still cut `50.46N` out of
-  // `38.50.46N` and handed a well-formed, wrong candidate to a parser with no
-  // way to know what had been left on the floor.
-  const candidates = raw.trim().match(/\d{1,3}[.\s]\d{1,2}(?:[.\s]\d{1,2})?\s*[NSEW]/giu) ?? [];
-  if (candidates.length !== 2) return null;
-  const isLatitude = (c: string): boolean => /[NS]\s*$/iu.test(c);
-  const [a, b] = candidates as [string, string];
+  const tokens = [...raw.matchAll(TOKEN)];
+  if (tokens.length !== 2) return null;
+
+  const read = (m: RegExpMatchArray, fallback: Axis): { axis: Axis; negative: boolean } => {
+    const letter = (m[4] ?? '').toUpperCase();
+    if (letter === '') return { axis: fallback, negative: fallback === 'lon' };
+    const axis: Axis = letter === 'N' || letter === 'S' ? 'lat' : 'lon';
+    return { axis, negative: letter === 'S' || letter === 'W' };
+  };
+
+  const [first, second] = tokens as [RegExpMatchArray, RegExpMatchArray];
+  const a = read(first, 'lat');
+  let b = read(second, 'lon');
+  // A pair is one latitude and one longitude. Four cells read `17.32N 62.23.9N`
+  // or `18.16 N 63.39 N` — the W taken for an N — and believing the letter put
+  // the boat in the Indian Ocean.
+  if (a.axis === 'lat' && b.axis === 'lat') b = { axis: 'lon', negative: true };
+  // Two longitudes and no latitude cannot be repaired by guessing which figure
+  // was meant to be which. Left for a person, as the plausibility check is.
+  if (a.axis === b.axis) return null;
+
   try {
-    // A pair is one latitude and one longitude. Four cells read `17.32N
-    // 62.23.9N` or `18.16 N 63.39 N` — the W taken for an N — and believing the
-    // letter put the boat in the Indian Ocean. The second half of a pair is the
-    // longitude, and this book never leaves the western Atlantic: of 543
-    // positions read before this, none is south and none is east.
-    if (isLatitude(a) && isLatitude(b)) {
-      return {
-        lat: parseDegreesMinutes(a),
-        lon: -Math.abs(parseDegreesMinutes(b.replace(/[NS](\s*)$/iu, 'W$1'))),
-      };
-    }
-    const [first, second] = [a, b].map((c) => parseDegreesMinutes(c)) as [number, number];
-    // Latitude is written first here, but the hemisphere letter is what settles
-    // it — a cell reading "45.35W 15.02N" must not be read upside down.
-    return isLatitude(a) ? { lat: first, lon: second } : { lat: second, lon: first };
+    const value = (m: RegExpMatchArray, side: { axis: Axis; negative: boolean }): number =>
+      toDecimal(
+        Number(m[1]),
+        Number(m[2]) + (m[3] === undefined ? 0 : Number(`0.${m[3]}`)),
+        side.axis, side.negative, raw,
+      );
+    const one = value(first, a);
+    const two = value(second, b);
+    return a.axis === 'lat' ? { lat: one, lon: two } : { lat: two, lon: one };
   } catch {
     return null;
   }
