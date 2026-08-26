@@ -148,6 +148,28 @@ Exactly two levels, matching the cloud UI: `collection_set` (folder) contains
   albums. Treating them as generated drops 23 878 memberships along with albums
   named `1970 -> 1979` and `Importants`.
 
+## The two voyages, and who was aboard
+
+Told by Nicolas on 2026-08-26. Nothing in the catalog or the logbook states it,
+and the dating work needs it: an album belongs to a voyage, a voyage to a boat,
+and a boat to a crew — which is also what makes a face plausible in a photo.
+
+| Period | Where | Boat | Aboard |
+|---|---|---|---|
+| 1998 | Day sails around Lisbon, before the departure | Funiculi Funicula | the family |
+| 1999 → 2002 | Portugal → Fort Lauderdale | Funiculi Funicula | Nicolas, Ghislaine, Hugo, Gaëtan |
+| 2002 → 2003 | A year ashore in Fort Lauderdale, the children at school | — | the family |
+| 2003 | Canada, around Sorel | — | — |
+| 2003 → 2004 | Florida → Portugal | **Funfun2** | Nicolas, Hugo, Michel (a Canadian friend) |
+| from 2004 | Portugal | Funfun2 | Nicolas, Ghislaine, Hugo |
+
+Two things follow. **Gaëtan is aboard for the first voyage and not the second;
+Michel only for the second** — so a face is evidence about a date, and a date is
+evidence about a face. And **the logbook in `docs/journal de bord` is Funiculi
+Funicula's**: its entries run 9 July 1998 to 24 December 2002 and stop there,
+which is why no album after 2002 brackets against it. The 2003-2004 crossing is
+in the web galleries (`web/2003/*`), not in that book.
+
 ## Conventions
 
 - TypeScript strict, no `any` outside external untyped data.

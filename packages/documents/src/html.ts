@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { putDocument, putPassage } from './store.ts';
 import { sha256File } from './hash.ts';
@@ -92,4 +93,47 @@ export function ingestHtml(db: Database.Database, source: HtmlSource): number {
   });
   run();
   return paragraphs.length;
+}
+
+/**
+ * Titles FrontPage gave every page it generated. They name nothing.
+ */
+const EMPTY_TITLES = new Set(['bienvenue !', 'bienvenue', 'nouvelle page 1', 'sans titre', '']);
+
+/** Astronomy. A different subject from the family's own record, and 5 pages of it. */
+const NOT_THE_RECORD = 'Astro/';
+
+export interface WebPage {
+  /** `web/2003/2003_gal_1` — the path, so two galleries never collide. */
+  readonly id: string;
+  readonly title: string;
+  /** Relative to the site root, as stored in `documents.sourcePath`. */
+  readonly rel: string;
+}
+
+/**
+ * The site's content pages.
+ *
+ * 790 HTML files sit under the dump; 61 of them are pages someone wrote. The
+ * rest is FrontPage plumbing — themes, derived thumbnails, borders — which
+ * lives in directories prefixed with an underscore.
+ */
+export function webPages(root: string): WebPage[] {
+  const all = fs.readdirSync(root, { recursive: true, encoding: 'utf8' });
+  return all
+    .filter((rel) => /\.html?$/iu.test(rel))
+    .map((rel) => rel.split(path.sep).join('/'))
+    .filter((rel) => !rel.split('/').some((seg) => seg.startsWith('_')))
+    .filter((rel) => !rel.startsWith(NOT_THE_RECORD))
+    .sort()
+    .map((rel) => {
+      const raw = new TextDecoder('windows-1252').decode(fs.readFileSync(path.join(root, rel)));
+      const tag = /<title>([\s\S]*?)<\/title>/iu.exec(raw)?.[1]?.trim() ?? '';
+      const stem = path.basename(rel).replace(/\.html?$/iu, '');
+      return {
+        id: `web/${rel.replace(/\.html?$/iu, '')}`,
+        title: EMPTY_TITLES.has(tag.toLowerCase()) ? stem : tag,
+        rel,
+      };
+    });
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env -S npx tsx
 import path from 'node:path';
 import { loadConfig, paths } from './config.ts';
-import { ingestHtml } from './html.ts';
+import { ingestHtml, webPages } from './html.ts';
 import { ingestPages } from './pdf.ts';
 import { openDocumentStore, putDocument } from './store.ts';
 import { sha256File } from './hash.ts';
@@ -40,28 +40,34 @@ function extractPages(): void {
   }
 }
 
-/** The six narrative pages under docs/web_site/1999/, in voyage order. */
-const NARRATIVES = [
-  { id: 'web/funfun1', title: 'Funiculi Funicula', rel: 'web_site/1999/funfun1.htm' },
-  { id: 'web/transat', title: 'La Transat', rel: 'web_site/1999/Transat.htm' },
-  { id: 'web/caraibe', title: 'Caraïbes', rel: 'web_site/1999/Caraibe.htm' },
-  { id: 'web/trinidad', title: 'Vers Trinidad', rel: 'web_site/1999/VersTrinidad.htm' },
-  { id: 'web/venez01', title: 'Venezuela 1', rel: 'web_site/1999/Venez01.htm' },
-  { id: 'web/venez02', title: 'Venezuela 2', rel: 'web_site/1999/Venez02.htm' },
-] as const;
 
 function ingestWeb(): void {
   const config = loadConfig();
   const db = openDocumentStore(paths.documentsDb(config));
+  const root = path.join(paths.scans(config), 'web_site');
   try {
-    let total = 0;
-    for (const n of NARRATIVES) {
-      const filePath = path.join(paths.scans(config), n.rel);
-      const count = ingestHtml(db, { id: n.id, title: n.title, filePath, relPath: n.rel });
-      process.stdout.write(`${n.id}: ${count} passages\n`);
-      total += count;
+    // The six voyage narratives used to be listed by hand under ids like
+    // `web/funfun1`; every page is discovered now and keyed by its path, so the
+    // hand-listed six would otherwise survive as duplicates of themselves.
+    const legacy = db.prepare(
+      "SELECT id FROM documents WHERE kind = 'html' AND id NOT LIKE 'web/%/%'",
+    ).all() as { id: string }[];
+    for (const doc of legacy) {
+      db.prepare('DELETE FROM passages WHERE documentId = ?').run(doc.id);
+      db.prepare('DELETE FROM documents WHERE id = ?').run(doc.id);
     }
-    process.stdout.write(`${total} passages from ${NARRATIVES.length} narratives\n`);
+
+    const pages = webPages(root);
+    let total = 0;
+    for (const page of pages) {
+      const count = ingestHtml(db, {
+        id: page.id, title: page.title,
+        filePath: path.join(root, page.rel), relPath: `web_site/${page.rel}`,
+      });
+      total += count;
+      process.stdout.write(`${page.id}: ${count} passages\n`);
+    }
+    process.stdout.write(`\n${total} passages from ${pages.length} pages\n`);
   } finally {
     db.close();
   }
@@ -77,6 +83,8 @@ async function runTranscribe(mode: Mode): Promise<void> {
   const documentId = doc === -1 ? undefined : process.argv[doc + 1];
   const eff = process.argv.indexOf('--effort');
   const effort = eff === -1 ? undefined : process.argv[eff + 1] as Effort;
+  const mod = process.argv.indexOf('--model');
+  const model = mod === -1 ? undefined : process.argv[mod + 1];
   try {
     let pages = pendingPages(db, mode, force, documentId);
     if (only !== -1) {
@@ -86,13 +94,16 @@ async function runTranscribe(mode: Mode): Promise<void> {
       pages = pages.filter((p) => p.id.endsWith(`p${String(wanted).padStart(3, '0')}`));
     }
     const scope = documentId === undefined ? '' : ` of ${documentId}`;
-    process.stdout.write(`${pages.length} pages${scope} to ${mode}\n`);
+    const how = model === undefined ? '' : ` with ${model}`;
+    process.stdout.write(`${pages.length} pages${scope} to ${mode}${how}\n`);
 
     let stored = 0, failed = 0;
     const allFlags: string[] = [];
     for (const page of pages) {
       const out = await transcribeOne(db, page, {
-        mode, imagesRoot, ...(effort === undefined ? {} : { effort }),
+        mode, imagesRoot,
+        ...(effort === undefined ? {} : { effort }),
+        ...(model === undefined ? {} : { model }),
       });
       stored += out.stored;
       if (out.error !== undefined) {
@@ -170,7 +181,7 @@ else if (command === 'parse-log') await runTranscribe('table');
 else if (command === 'reparse') reparse();
 else {
   process.stderr.write('usage: cli.ts extract-pages | ingest-web | transcribe | parse-log | reparse\n' +
-    '  transcribe | parse-log [--doc <id>] [--page <n>] [--effort <level>] [--force]\n' +
+    '  transcribe | parse-log [--doc <id>] [--page <n>] [--model <id>] [--effort <level>] [--force]\n' +
     '  reparse [--doc <id>] [--mode prose|table]   re-reads stored replies, no API calls\n');
   process.exitCode = 1;
 }

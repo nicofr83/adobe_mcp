@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ingestHtml, readHtml, splitParagraphs } from './html.ts';
+import { ingestHtml, readHtml, splitParagraphs, webPages } from './html.ts';
 import { openDocumentStore } from './store.ts';
 
 let dir: string;
@@ -107,5 +107,43 @@ describe('ingestHtml', () => {
     const rows = db.prepare('SELECT id FROM passages WHERE documentId = ?').all('web/test');
     expect(rows).toEqual([{ id: 'web/test/001' }]);
     db.close();
+  });
+});
+
+describe('webPages', () => {
+  let root: string;
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'web-pages-'));
+    const write = (rel: string, body: string): void => {
+      fs.mkdirSync(path.join(root, path.dirname(rel)), { recursive: true });
+      fs.writeFileSync(path.join(root, rel), body, 'latin1');
+    };
+    write('1999/Caraibe.htm', '<html><title>Caraibes</title><p>Texte</p></html>');
+    write('2003/2003_gal_1.htm', '<html><title>Bienvenue !</title><p>Floride</p></html>');
+    write('Astro/eclipse.htm', '<html><title>Eclipse</title></html>');
+    write('_themes/junk.htm', '<html><title>Theme</title></html>');
+    write('2005/_derived/thumb.htm', '<html><title>Thumb</title></html>');
+    write('images/photo.jpg', 'not html');
+  });
+  afterEach(() => { fs.rmSync(root, { recursive: true, force: true }); });
+
+  it('finds the content pages and leaves FrontPage plumbing out', () => {
+    expect(webPages(root).map((p) => p.rel)).toEqual([
+      '1999/Caraibe.htm', '2003/2003_gal_1.htm',
+    ]);
+  });
+
+  it('skips Astro, which is a different subject from the family record', () => {
+    expect(webPages(root).some((p) => p.rel.startsWith('Astro/'))).toBe(false);
+  });
+
+  it('ids a page by its path, so two galleries never collide', () => {
+    expect(webPages(root)[1]?.id).toBe('web/2003/2003_gal_1');
+  });
+
+  it('takes the page title, and falls back to the file name when it says nothing', () => {
+    // Every FrontPage gallery in 2003 is titled "Bienvenue !".
+    expect(webPages(root)[0]?.title).toBe('Caraibes');
+    expect(webPages(root)[1]?.title).toBe('2003_gal_1');
   });
 });
