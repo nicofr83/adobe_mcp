@@ -23,6 +23,7 @@ packages/
   photo-index/       phases 2-3 — the photo index and its MCP server
   documents/         phase 4 — the written record
   dating/            phase 4 — dates and positions for undated photos
+  review/            phase 4 — the interface over the proposals and the doubts
 extractor/           phase 1 tooling (TypeScript), feature-complete
 data/annotations/    hand-authored facts, JSONL, the one irreplaceable directory
 docs/                specs, plans, scans (gitignored), page images (gitignored)
@@ -291,9 +292,9 @@ and `21/12` below; and the margin reads `Joyeux Noël à Marie-Galante`.
 **Re-transcribing will not fix it.** The scan is 826 px and those two cells are
 unreadable at that resolution — the glyphs cannot be resolved by eye either. It
 needs a hand correction, and `data/annotations/` has nowhere to put one yet:
-`readAnnotations` is called only by `packages/dating/src/cli.ts`, which honours
-`kind: dating` on `target.type: photo`. An annotation naming a `log_entry` would
-be read and silently ignored.
+`readAnnotations` is called by `packages/dating/src/cli.ts` and by the review
+server, and only `kind: dating` on `target.type: photo` is honoured. An
+annotation naming a `log_entry` would be read and silently ignored.
 
 **A page may cross New Year — page 28 does.** It opens 30 December and closes
 three weeks into January, so `pageYear` read 2000 off `5/1/00` and stamped it on
