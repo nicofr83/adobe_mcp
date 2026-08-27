@@ -273,16 +273,49 @@ it.** `pageYear` now ignores a one-digit year outright, and `parseLogDate` keeps
 the day and the month and takes the year from the page. Page 52 still reads
 2002-05-29 to 2002-06-02; page 27 is out of 2002.
 
-**Page 27 is still not right, and no longer a code problem.** Its rows now run
-19 December 1999, then thirteen rows of `14/1` reading January 1999 where the
-crossing puts them in January 2000, then `21/12`, `23/12`, `24/12`. The year
-does not roll over inside a page, and the page order itself does not match the
-dates the cells carry. Which of the two is wrong needs the scan.
+**Page 27 — read the scan, 2026-08-27. The cells are misread; the page order is
+fine.** The sheet is chronological, 19 to 24 December 1999. Two cramped cells
+defeated the transcription, and the stored reply shows it plainly:
 
-**21 pages still span more than 30 days, four of them more than 300** — the same
-family: a single Date cell with a wrong month or year on an otherwise coherent
-page. A page that genuinely covers six weeks is fine and expected — page 43 runs
-26 July to 21 August — so the count is a smell, not a defect list.
+| row | model returned | is |
+|---|---|---|
+| 4 | `14/1 2.35` | `20/12` — 20 December 1999 |
+| 15 | `4/1/2` | `21/12` — 21 December 1999 |
+
+The parser is innocent: `14/1` genuinely says January, and `4/1/2` is the
+one-digit year the rule above rightly refuses. Three things fix the reading —
+the positions run continuously 59.33 W to 61.15 W ending `Terre ! vue par Hugo`
+then `Arrivée à Marie-Galante`; the run is bracketed by a legible `19/12` above
+and `21/12` below; and the margin reads `Joyeux Noël à Marie-Galante`.
+
+**Re-transcribing will not fix it.** The scan is 826 px and those two cells are
+unreadable at that resolution — the glyphs cannot be resolved by eye either. It
+needs a hand correction, and `data/annotations/` has nowhere to put one yet:
+`readAnnotations` is called only by `packages/dating/src/cli.ts`, which honours
+`kind: dating` on `target.type: photo`. An annotation naming a `log_entry` would
+be read and silently ignored.
+
+**A page may cross New Year — page 28 does.** It opens 30 December and closes
+three weeks into January, so `pageYear` read 2000 off `5/1/00` and stamped it on
+the December rows too: 361 days. `rollPageYear` rolls a December head back when
+a date steps backwards across a December-to-January boundary, and **withdraws
+the roll unless it leaves the whole page non-decreasing** — page 27 steps back
+across the same boundary and is not a rollover. Page 28 now runs 30 December
+1999 to 20 January 2000, and the wide pages are 21 → 20.
+
+**A bare dot day/month does occur, and the rule above still holds.** Ruling R23
+was checked against the whole corpus on 2026-08-27, not just the sample that set
+it: 26 cells read `d.10`, `d.11` or `d.12`, the shape that is a day/month and a
+clock time at once. Read as dates they jump 43, 50, 273, −48, −65 days from the
+row above. **24 of the 26 are genuinely times.** The two that are not are
+`p037` rows 20 and 21 — `3.10` and `4.10`, four and five days after a `29.9`
+that parses as a date on the same sheet, on a page that writes `11.8`, `13.8`
+and `29.9`. Two cells, not a class.
+
+**20 pages still span more than 30 days** — a single Date cell with a wrong
+month or year on an otherwise coherent page. A page that genuinely covers six
+weeks is fine and expected — page 43 runs 26 July to 21 August — so the count is
+a smell, not a defect list.
 
 1999-12-05 carries 47 entries and that one looks real: two consecutive pages of
 the Atlantic crossing, half-hourly fixes.
