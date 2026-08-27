@@ -320,7 +320,7 @@ a smell, not a defect list.
 1999-12-05 carries 47 entries and that one looks real: two consecutive pages of
 the Atlantic crossing, half-hourly fixes.
 
-### Positions — 543 read, 654 after the rescan
+### Positions — 543 read, 654 after the rescan, 711 after the separator families
 
 Told by Nicolas on 2026-08-26: the Position column often ended up in
 `placeName` because no hemisphere letter was written beside the figures, and a
@@ -357,9 +357,41 @@ stay — only the reading is taken back, into `placeName`, so a better parser ca
 try again. Endpoints are never judged: they have one leg, and one leg is a pair.
 
 Net: **654 positions against 543**, none outside the voyage box, extremes
-10.05-42.53 N and 80.10-1.57 W. 92 cells still hold figures nobody has read —
-`1146N 6233W` with no separator at all, `41°11'290"`, minutes of 82 and 94, and
-the ones the scan left as `[illisible]`.
+10.05-42.53 N and 80.10-1.57 W.
+
+**Two more families read, 2026-08-27 — 711 positions.** Of the 97 cells that
+still held figures nobody had read, 58 came back:
+
+- **The separator between degrees and minutes is simply not there** — 47 cells.
+  `1505N`, `1556.5N`, `1602N 61.15W`, six in a row on page 24. `TOKEN` required a
+  separator, so the cell yielded one figure group instead of two and was filed as
+  a place name. Bounding the degrees had rejected the wrong reading of `1556.5N`
+  without ever producing the right one.
+- **A second field of 60 or more is not minutes** — 11 cells, written in decimal
+  degrees. Page 49 `21.50N 72.91W` on the Caicos bank, page 43 `10.48N 64.69W`
+  off Venezuela, page 16 `27.46.9N 15.86` off Gran Canaria.
+
+**The proof is per group, never per cell.** Page 16 writes a latitude in degrees
+and minutes beside a longitude that cannot be. And a group that proves nothing
+stays degrees and minutes: letting it inherit its sibling's decimal reading put
+`Arrivée Mochima` at 10.21 N when Mochima is 10.35, and `ARRIVEE A COCHE` at
+10.48 when Coche is 10.78. **The place written on the same row is what caught
+it** — both are exact as degrees and minutes. Checking a fix against the name
+beside it belongs next to checking it against its neighbours.
+
+`dropOutlierFixes` withdrew four of the new readings as unreachable (7 -> 11),
+which is the guard doing its job on figures like `18.77 164.43`.
+
+**A residue worth the scan.** The decimal longitudes land 20 to 50 miles west of
+the place their own row names — Mochima −64.70 against −64.36, Coche −64.69
+against −63.90. The latitudes are exact, so the second field of those cells is
+more likely a misread digit than a decimal. The reading is kept because it is
+what the page says; it is not confirmed.
+
+**39 cells still unread**: a dash or a slash between latitude and longitude
+(`18.03 - 63.11`, `2534.9/79.17.0W`), a pair split across two rows (`10.41 N`
+then `61.54 W`), `41°11'290"`, a hemisphere letter that is wrong rather than
+missing (`1553.3 61.34S`), and two the scan left as `[illisible]`.
 
 ### `Ma vie` — every page carries a span now
 
