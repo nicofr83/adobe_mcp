@@ -38,6 +38,25 @@ function readProgress(progressPath: string): Map<string, ApplyResult> {
   return out;
 }
 
+/**
+ * Whether a planned asset is already where the plan wants it.
+ *
+ * The progress log records the path an asset was written to, and the comparison
+ * has to include it. Keyed on the id alone, a re-plan after the cloud hierarchy
+ * was reorganised reports every asset as done and creates none of the renamed
+ * folders — a silent no-op that looks exactly like success. 4 571 assets changed
+ * album on 2026-08-27 and not one of them would have moved.
+ */
+export function isAlreadyApplied(
+  previous: ApplyResult | undefined,
+  planned: PlannedAsset,
+  retryFailed: boolean,
+): boolean {
+  if (previous === undefined) return false;
+  if (previous.targetPath !== planned.targetPath) return false;
+  return retryFailed ? previous.status !== 'failed' : true;
+}
+
 export async function runApplyAll(options: { readonly retryFailed: boolean }): Promise<void> {
   const config = loadConfig();
   const manifestsDir = paths.manifestsDir(config);
@@ -56,13 +75,9 @@ export async function runApplyAll(options: { readonly retryFailed: boolean }): P
 
   const progressPath = path.join(manifestsDir, 'progress.jsonl');
   const progress = readProgress(progressPath);
-  const alreadyDone = (id: string): boolean => {
-    const previous = progress.get(id);
-    if (previous === undefined) return false;
-    return options.retryFailed ? previous.status !== 'failed' : true;
-  };
-
-  const pending = planned.filter((p) => !alreadyDone(p.assetId));
+  const pending = planned.filter(
+    (p) => !isAlreadyApplied(progress.get(p.assetId), p, options.retryFailed),
+  );
   const totalBytes = pending.reduce((sum, p) => sum + (p.fileSize ?? 0), 0);
   log(
     `\n${planned.length} planned, ${planned.length - pending.length} already applied, ` +
