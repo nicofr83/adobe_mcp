@@ -214,6 +214,24 @@ Confirmed against positions for the 2000 Caribbean season:
 `placeTermsFor` already drops the prefix as evidence. This is why: it is neither
 a month nor a rank. Ordering, when it is needed, comes from the positions.
 
+### The date in an album's name is not evidence
+
+Told by Nicolas on 2026-08-27, while reorganising the cloud hierarchy for
+1998-2004. The second level is now `aaaa-mm-place or comment`, and **those
+months were never reconciled with the documents. They can be months out, and the
+year with them** — the reorganisation renamed
+`2001-11-Venezuela-Merida` to `2000-12-viree au Venezuela-3mois`.
+
+**Where the two disagree, `ma vie` and the logbook win.** They were written on
+the day; an album name is a label put on a folder years later.
+
+This is not what the index currently believes. `toPhotoRecord` takes the album
+name's year and month FIRST and falls back to the capture date only when the
+name has none, which is right for a folder called `2015-12-30 zoo` and wrong for
+every album of the voyage. The place in the name stays valuable — it is what
+brackets an album against the logbook — but the figures in front of it are a
+guess that looks like a reading.
+
 ### A year-level album is an unsorted pile
 
 `2000-2001/2000`, `2000-2001/2001`, `2002/2002`, `2003-toCheck/2003` — 81 photos.
