@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Review — dates and doubts</title>
+<style>
+  :root {
+    --ink: #1a1a1a; --dim: #6b6b6b; --line: #ddd8d0; --paper: #faf8f5;
+    --reading: #1b5e20;      /* what the file says */
+    --inference: #8a5a00;    /* what the pass guessed */
+    --hand: #4527a0;         /* what a person decided */
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 -apple-system, system-ui, sans-serif;
+         color: var(--ink); background: var(--paper); }
+  header { padding: 14px 20px; border-bottom: 1px solid var(--line);
+           display: flex; align-items: baseline; gap: 16px; position: sticky; top: 0;
+           background: var(--paper); z-index: 5; }
+  h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  .muted { color: var(--dim); font-size: 13px; }
+  main { display: grid; grid-template-columns: 320px 1fr; height: calc(100vh - 53px); }
+  #albums { overflow: auto; border-right: 1px solid var(--line); }
+  #detail { overflow: auto; padding: 16px 20px; }
+  .album { padding: 10px 14px; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .album:hover { background: #f2ede6; }
+  .album[aria-selected="true"] { background: #ece5db; }
+  .album .path { font-weight: 600; font-size: 13.5px; word-break: break-all; }
+  .tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+  .tag { font-size: 11.5px; padding: 1px 7px; border-radius: 999px;
+         border: 1px solid var(--line); background: #fff; color: var(--dim); }
+  .tag.proposal { color: var(--inference); border-color: #e0c48a; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+  figure { margin: 0; border: 1px solid var(--line); background: #fff; border-radius: 4px;
+           overflow: hidden; }
+  figure.picked { outline: 2px solid var(--hand); }
+  figure img { width: 100%; height: 150px; object-fit: cover; display: block; cursor: pointer;
+               background: #eee; }
+  figcaption { padding: 7px 9px; font-size: 12px; }
+  .name { color: var(--dim); word-break: break-all; font-size: 11px; }
+  /* The whole point: a reading and an inference must not look alike. */
+  .date { display: block; margin-top: 4px; }
+  .date.reading { color: var(--reading); }
+  .date.inference { color: var(--inference); font-style: italic; }
+  .date.inference::before { content: "≈ "; }
+  .date.hand { color: var(--hand); font-weight: 600; }
+  .date.hand::before { content: "✓ "; }
+  .doubt { color: var(--dim); font-style: italic; }
+  .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+         padding: 10px 12px; border: 1px solid var(--line); border-radius: 4px;
+         background: #fff; margin-bottom: 14px; position: sticky; top: 0; z-index: 3; }
+  input, textarea, button { font: inherit; }
+  input, textarea { border: 1px solid var(--line); border-radius: 3px; padding: 5px 7px; }
+  button { border: 1px solid var(--line); background: #fff; border-radius: 3px;
+           padding: 5px 11px; cursor: pointer; }
+  button.primary { background: var(--hand); color: #fff; border-color: var(--hand); }
+  button:disabled { opacity: .45; cursor: default; }
+  table { border-collapse: collapse; font-size: 12.5px; width: 100%; margin-top: 6px; }
+  th, td { text-align: left; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--line); }
+  th { color: var(--dim); font-weight: 500; }
+  dialog { border: none; border-radius: 6px; padding: 0; max-width: 92vw; }
+  dialog img { max-width: 92vw; max-height: 88vh; display: block; }
+  .legend { display: flex; gap: 14px; font-size: 12px; margin-left: auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Review</h1>
+  <span class="muted" id="totals">loading…</span>
+  <span class="legend">
+    <span class="date reading">read from the file</span>
+    <span class="date inference">proposed by the pass</span>
+    <span class="date hand">decided by hand</span>
+  </span>
+</header>
+<main>
+  <div id="albums"></div>
+  <div id="detail"><p class="muted">Pick an album.</p></div>
+</main>
+<dialog id="viewer"><img alt=""></dialog>
+
+<script type="module">
+const $ = (s, r = document) => r.querySelector(s);
+const state = { albums: [], album: null, photos: [], evidence: [], picked: new Set() };
+
+const REASONS = {
+  'not-a-stay': 'the place is named but the boat never stayed',
+  'album-not-in-logbook': 'the logbook never names this place',
+  'no-place-in-name': 'the album name holds no place',
+  'out-of-logbook-period': 'outside the years the logbook covers',
+};
+
+async function loadAlbums() {
+  state.albums = await (await fetch('/api/albums')).json();
+  const doubts = state.albums.reduce((n, a) => n + a.doubts, 0);
+  const proposals = state.albums.reduce((n, a) => n + a.proposals, 0);
+  $('#totals').textContent =
+    `${proposals} proposals · ${doubts} in doubt · ${state.albums.length} albums`;
+  $('#albums').innerHTML = state.albums.map((a, i) => `
+    <div class="album" data-i="${i}" aria-selected="false">
+      <div class="path">${a.albumPath}</div>
+      <div class="tags">
+        ${a.proposals ? `<span class="tag proposal">${a.proposals} proposed</span>` : ''}
+        ${a.reasons.map((r) => `<span class="tag" title="${REASONS[r.reason] ?? ''}">${r.reason} ${r.count}</span>`).join('')}
+      </div>
+    </div>`).join('');
+  for (const el of document.querySelectorAll('.album')) {
+    el.onclick = () => openAlbum(Number(el.dataset.i), el);
+  }
+}
+
+async function openAlbum(i, el) {
+  for (const a of document.querySelectorAll('.album')) a.setAttribute('aria-selected', 'false');
+  el?.setAttribute('aria-selected', 'true');
+  const album = state.albums[i];
+  const data = await (await fetch(`/api/album?path=${encodeURIComponent(album.albumPath)}`)).json();
+  state.album = album.albumPath;
+  state.photos = data.photos;
+  state.evidence = data.evidence;
+  state.picked = new Set();
+  render();
+}
+
+function dateLine(p) {
+  if (p.proposal?.confidence === 'manual') {
+    return `<span class="date hand">${p.proposal.date ?? ''} — by hand</span>`;
+  }
+  if (p.proposal) {
+    const span = p.proposal.spanHours == null ? 'no bracket'
+      : `± ${Math.round(p.proposal.spanHours)} h`;
+    const where = p.proposal.latitude == null ? ''
+      : ` · ${p.proposal.latitude.toFixed(2)}, ${p.proposal.longitude.toFixed(2)}`;
+    return `<span class="date inference">${p.proposal.date ?? '?'} <span class="muted">(${span}${where})</span></span>`;
+  }
+  if (p.doubt) return `<span class="date doubt">${p.doubt}</span>`;
+  return '';
+}
+
+function render() {
+  const picked = state.picked.size;
+  const evidence = state.evidence.length === 0 ? '' : `
+    <h3 style="font-size:14px;margin:20px 0 0">The log entries these dates came from</h3>
+    <table>
+      <tr><th>entry</th><th>date</th><th>time</th><th>position</th><th>remark</th></tr>
+      ${state.evidence.map((e) => `<tr>
+        <td>${e.id.split('/').slice(-2).join('/')}</td><td>${e.date}</td><td>${e.time ?? ''}</td>
+        <td>${e.latitude == null ? '' : `${e.latitude.toFixed(2)}, ${e.longitude.toFixed(2)}`}</td>
+        <td>${(e.remark ?? '').slice(0, 70)}</td></tr>`).join('')}
+    </table>`;
+
+  $('#detail').innerHTML = `
+    <div class="bar">
+      <strong>${state.album}</strong>
+      <span class="muted">${state.photos.length} photographs · ${picked} picked</span>
+      <button id="all">${picked === state.photos.length ? 'pick none' : 'pick the album'}</button>
+      <input id="date" type="date" title="the date these were taken">
+      <input id="note" placeholder="why the pass was wrong" size="34">
+      <button id="save" class="primary" ${picked ? '' : 'disabled'}>write annotation</button>
+      <button id="reprocess">re-run the pass</button>
+    </div>
+    <div class="grid">
+      ${state.photos.map((p, i) => `
+        <figure data-i="${i}" class="${state.picked.has(p.photoId) ? 'picked' : ''}">
+          <img loading="lazy" src="/img?id=${encodeURIComponent(p.photoId)}" alt="${p.fileName}">
+          <figcaption>
+            <div class="name">${p.fileName}</div>
+            ${p.captureDate ? `<span class="date reading">${p.captureDate.slice(0, 10)} <span class="muted">(${p.dateSource ?? 'file'})</span></span>` : ''}
+            ${dateLine(p)}
+          </figcaption>
+        </figure>`).join('')}
+    </div>
+    ${evidence}`;
+
+  for (const fig of document.querySelectorAll('figure')) {
+    const photo = state.photos[Number(fig.dataset.i)];
+    fig.onclick = (ev) => {
+      if (ev.target.tagName === 'IMG' && ev.detail === 2) {
+        const img = $('#viewer img');
+        img.src = `/img?id=${encodeURIComponent(photo.photoId)}&full=1`;
+        $('#viewer').showModal();
+        return;
+      }
+      state.picked.has(photo.photoId)
+        ? state.picked.delete(photo.photoId) : state.picked.add(photo.photoId);
+      render();
+    };
+  }
+  $('#viewer').onclick = () => $('#viewer').close();
+  $('#all').onclick = () => {
+    state.picked = state.picked.size === state.photos.length
+      ? new Set() : new Set(state.photos.map((p) => p.photoId));
+    render();
+  };
+  $('#save').onclick = async () => {
+    const body = {
+      photoIds: [...state.picked],
+      date: $('#date').value,
+      note: $('#note').value,
+    };
+    const out = await (await fetch('/api/annotation', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    })).json();
+    alert(out.error ?? `${out.written} annotations written to data/annotations/`);
+  };
+  $('#reprocess').onclick = async (ev) => {
+    ev.target.disabled = true;
+    ev.target.textContent = 're-running…';
+    const out = await (await fetch('/api/reprocess', { method: 'POST' })).json();
+    alert(out.output ?? out.error);
+    await loadAlbums();
+    ev.target.disabled = false;
+  };
+}
+
+loadAlbums();
+</script>
+</body>
+</html>

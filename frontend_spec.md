@@ -1,8 +1,9 @@
 # Frontend — specification
 
-**Not started.** Written 2026-08-26 from what the work so far has made necessary.
-Nothing here is built; this is the record of what it has to do and of the
-constraints the rest of the project already imposes on it.
+**Prototype built 2026-08-27**, in `packages/review`: a read-only HTTP server
+over the three stores and one page of HTML. `npm run review` serves it on
+127.0.0.1:4173. What follows is the specification; the prototype answers three
+of its open questions and leaves the fourth open.
 
 ## Why it exists
 
@@ -62,3 +63,43 @@ EXIF date must not be shown the same way.
 - Whether the album, rather than the photograph, is the unit of correction. Most
   reasons are album-wide, and 920 photographs across 39 albums is a very
   different amount of clicking depending on the answer.
+
+## What the prototype settled
+
+**Where it runs** — a `node:http` server on the loopback interface, no framework
+and no dependency beyond `better-sqlite3`. It reads `dating.db`, `mcp-index.db`
+and `documents.db` with `readonly: true` and writes to neither.
+
+**Who writes the annotation** — `appendAnnotation`, the validating writer that
+already refuses a reused id. The frontend never formats a JSONL line itself. An
+annotation carrying neither a value nor a note is refused before it reaches the
+file: it would say nothing and could never be acted on.
+
+**Album or photograph** — both, and the distinction turned out to be between the
+gesture and the record. The interface picks a whole album in one click, and
+writes **one annotation per photograph**. The album is right for the hand; the
+photograph is what the dating pass consumes, and a record naming the thing it
+decided about still means something after the album's membership has changed.
+
+**The loop is closed and was run end to end**: an annotation written from the
+page, `propose-dates` re-run from the same page, and the photograph comes back
+`('1999-09-28', 'manual', 'manual')` — the hand outranking the bracket.
+
+Still open: **thumbnails are made with `sips` into the system temp directory** on
+first view, which makes the first scroll through a large album slow. Whether to
+pre-build them, and where they should live, is not decided.
+
+## How an inference is kept from looking like a reading
+
+The rule holds all the way to the pixel. Three colours, three prefixes, never
+merged into one date field:
+
+| | shown as |
+|---|---|
+| read from the file | green, plain — `1999-09-30 (exif)` |
+| proposed by the pass | amber, italic, `≈` — `≈ 1999-09-30 (± 96 h · 32.98, -16.39)` |
+| decided by hand | violet, bold, `✓` — `✓ 1999-09-28 — by hand` |
+
+The bracket width travels with the proposal, because a date without the span it
+sits in is worth nothing. A proposal that lost its evidence shows `no bracket`
+rather than a number it cannot support.
