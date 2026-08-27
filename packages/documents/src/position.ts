@@ -93,7 +93,40 @@ export function formatDegreesMinutes(value: number, axis: 'lat' | 'lon'): string
  * 18 degrees 25.16 minutes and 4 degrees 36 minutes, having lifted the `16` off
  * the front of the longitude.
  */
-const TOKEN = /(\d{1,3})[.\s,:-]\s*(\d{1,2})(?:\.(\d{1,2}))?\s*([NSEW])?/giu;
+const TOKEN = /(?:(\d{1,3})[.\s,:-]\s*(\d{1,2})(?:\.(\d{1,2}))?|(?<![\d.])(\d{2,3})(\d{2})(?:[.,](\d{1,2}))?(?![\d.]))\s*([NSEW])?/giu;
+
+/**
+ * What a figure group proves about the convention it was written in.
+ *
+ * `dm` — it carries a fraction of a minute, so it is degrees and minutes.
+ * `dec` — its second field is 60 or more, which no number of minutes can be,
+ *   so it is decimal degrees. Page 49 writes `21.50N 72.91W` on the Caicos bank
+ *   and page 43 `10.48N 64.69W` off Venezuela; both are where the boat was.
+ * `null` — it could be either, and takes the reading its sibling proved.
+ *
+ * The proof is per GROUP, not per cell, because page 16 writes `27.46.9N 15.86`
+ * — a latitude in degrees and minutes beside a longitude that cannot be.
+ */
+type Convention = 'dm' | 'dec' | null;
+
+interface Group {
+  readonly degrees: number;
+  readonly minutes: number;
+  readonly proof: Convention;
+  readonly letter: string;
+}
+
+function group(m: RegExpMatchArray): Group {
+  const degrees = Number(m[1] ?? m[4]);
+  const whole = Number(m[2] ?? m[5]);
+  const fraction = m[3] ?? m[6];
+  return {
+    degrees,
+    minutes: whole + (fraction === undefined ? 0 : Number(`0.${fraction}`)),
+    proof: fraction !== undefined ? 'dm' : whole >= 60 ? 'dec' : null,
+    letter: (m[7] ?? '').toUpperCase(),
+  };
+}
 
 /**
  * Reads a whole Position cell, or returns null.
@@ -116,14 +149,15 @@ export function parsePositionPair(raw: string): { lat: number; lon: number } | n
   const tokens = [...raw.matchAll(TOKEN)];
   if (tokens.length !== 2) return null;
 
-  const read = (m: RegExpMatchArray, fallback: Axis): { axis: Axis; negative: boolean } => {
-    const letter = (m[4] ?? '').toUpperCase();
-    if (letter === '') return { axis: fallback, negative: fallback === 'lon' };
-    const axis: Axis = letter === 'N' || letter === 'S' ? 'lat' : 'lon';
-    return { axis, negative: letter === 'S' || letter === 'W' };
+  const read = (g: Group, fallback: Axis): { axis: Axis; negative: boolean } => {
+    if (g.letter === '') return { axis: fallback, negative: fallback === 'lon' };
+    const axis: Axis = g.letter === 'N' || g.letter === 'S' ? 'lat' : 'lon';
+    return { axis, negative: g.letter === 'S' || g.letter === 'W' };
   };
 
-  const [first, second] = tokens as [RegExpMatchArray, RegExpMatchArray];
+  const [firstMatch, secondMatch] = tokens as [RegExpMatchArray, RegExpMatchArray];
+  const first = group(firstMatch);
+  const second = group(secondMatch);
   const a = read(first, 'lat');
   let b = read(second, 'lon');
   // A pair is one latitude and one longitude. Four cells read `17.32N 62.23.9N`
@@ -135,12 +169,23 @@ export function parsePositionPair(raw: string): { lat: number; lon: number } | n
   if (a.axis === b.axis) return null;
 
   try {
-    const value = (m: RegExpMatchArray, side: { axis: Axis; negative: boolean }): number =>
-      toDecimal(
-        Number(m[1]),
-        Number(m[2]) + (m[3] === undefined ? 0 : Number(`0.${m[3]}`)),
-        side.axis, side.negative, raw,
-      );
+    // A group with no proof of its own stays degrees and minutes, which is what
+    // this book is. Letting it take its sibling's `dec` looked reasonable — the
+    // same pen wrote both halves — and the place names say it is wrong: page 42
+    // `1021N 64.70W` is `Arrivée Mochima`, which is 10.35 N, and page 43
+    // `10.48N 64.69W` is `ARRIVEE A COCHE`, which is 10.78 N. Both come out
+    // right as degrees and minutes and roughly 20 miles adrift as decimals.
+    const value = (g: Group, side: { axis: Axis; negative: boolean }): number => {
+      const convention = g.proof ?? 'dm';
+      if (convention === 'dec') {
+        const decimal = g.degrees + g.minutes / 100;
+        if (decimal > MAX_DEGREES[side.axis]) {
+          throw new Error(`${decimal} degrees in ${JSON.stringify(raw)} — past the limit`);
+        }
+        return side.negative ? -decimal : decimal;
+      }
+      return toDecimal(g.degrees, g.minutes, side.axis, side.negative, raw);
+    };
     const one = value(first, a);
     const two = value(second, b);
     return a.axis === 'lat' ? { lat: one, lon: two } : { lat: two, lon: one };

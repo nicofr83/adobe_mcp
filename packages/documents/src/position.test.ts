@@ -193,3 +193,56 @@ describe('parsePositionPair, when the pen left a space after the point', () => {
     });
   });
 });
+
+describe('positions the book wrote in another hand', () => {
+  it('reads degrees and minutes with the separator lost', () => {
+    // Page 24 runs six of these in a row across the Atlantic. `1505N` is
+    // 15 degrees 05 minutes; there is simply no point between them.
+    const p = parsePositionPair('1505N 45.51W');
+    expect(p?.lat).toBeCloseTo(15 + 5 / 60, 6);
+    expect(p?.lon).toBeCloseTo(-(45 + 51 / 60), 6);
+  });
+
+  it('reads a lost separator that carries a fraction of a minute', () => {
+    // `1556.5N` is 15 degrees 56.5 minutes. Read as 556 degrees it passed every
+    // test there was until degrees were bounded — and bounding only rejected the
+    // wrong reading, it never produced the right one.
+    const p = parsePositionPair('1556.5N  61.26W');
+    expect(p?.lat).toBeCloseTo(15 + 56.5 / 60, 6);
+    expect(p?.lon).toBeCloseTo(-(61 + 26 / 60), 6);
+  });
+
+  it('reads a group whose minutes cannot be minutes as decimal degrees', () => {
+    // 91 is not a number of minutes, so the longitude is decimal. The latitude
+    // beside it proves nothing and therefore stays degrees and minutes: the row
+    // is `Départ Provo`, and Providenciales is 21.78 N — which 21 degrees 50
+    // minutes is, and 21.50 decimal is not.
+    const p = parsePositionPair('21.50N 72.91W');
+    expect(p?.lat).toBeCloseTo(21 + 50 / 60, 6);
+    expect(p?.lon).toBeCloseTo(-72.91, 6);
+  });
+
+  it('takes each group on its own terms, because one cell mixes both', () => {
+    // Page 16 writes `27.46.9N 15.86`. The latitude carries a fraction of a
+    // minute, so it is degrees and minutes; the longitude cannot be. Both
+    // readings land on Gran Canaria, which is where the boat was.
+    const p = parsePositionPair('27.46.9N 15.86');
+    expect(p?.lat).toBeCloseTo(27 + 46.9 / 60, 6);
+    expect(p?.lon).toBeCloseTo(-15.86, 6);
+  });
+
+  it('still refuses half a fix', () => {
+    expect(parsePositionPair('9.15.8')).toBeNull();
+  });
+
+  it('leaves an ordinary pair exactly as it was', () => {
+    // The rolling minutes of page 24 are the proof that this book is degrees
+    // and minutes by default, and nothing above may touch that.
+    const first = parsePositionPair('14.54N 45.35W');
+    expect(first?.lat).toBeCloseTo(14 + 54 / 60, 6);
+    expect(first?.lon).toBeCloseTo(-(45 + 35 / 60), 6);
+    const second = parsePositionPair('15.02N 45.51W');
+    expect(second?.lat).toBeCloseTo(15 + 2 / 60, 6);
+    expect(second?.lon).toBeCloseTo(-(45 + 51 / 60), 6);
+  });
+});
