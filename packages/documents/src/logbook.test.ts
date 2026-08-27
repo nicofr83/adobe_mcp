@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDocumentStore, putDocument, putPage } from './store.ts';
 import {
   dropOutlierFixes, pageYear, parseLogDate, putLogEntry, refreshPageSpan,
-  toLogEntries, toLogEntry,
+  rollPageYear, toLogEntries, toLogEntry,
 } from './logbook.ts';
+import type { LogEntryRow } from './logbook.ts';
 import type { TableRow } from './table.ts';
 
 const EMPTY: TableRow = {
@@ -229,6 +230,58 @@ describe('toLogEntry', () => {
     expect(toLogEntry({ ...EMPTY, date: '   ' }, 'logbook/p024', 1, ctx)).toBeNull();
     expect(toLogEntry({ ...EMPTY, date: '-' }, 'logbook/p024', 1, ctx)).toBeNull();
     expect(toLogEntry({ ...EMPTY, position: '-', remark: '  ' }, 'logbook/p024', 1, ctx)).toBeNull();
+  });
+});
+
+describe('toLogEntries', () => {
+  it('rolls a page that crosses New Year, so December keeps its own year', () => {
+    // Page 28's shape: pageYear reads 2000 off `5/1/00`, and without the roll it
+    // stamps 2000 on the two December rows the sheet opens with.
+    const rows: TableRow[] = [
+      { ...EMPTY, date: '30/12', remark: 'Depart St Louis' },
+      { ...EMPTY, date: '31/12', remark: 'Mouillage au Bourg des Saintes' },
+      { ...EMPTY, date: '5/1/00', remark: 'depart mouillage Ilet au cabri' },
+    ];
+    expect(toLogEntries(rows, 'logbook/p028').map((e) => e.date))
+      .toEqual(['1999-12-30', '1999-12-31', '2000-01-05']);
+  });
+});
+
+describe('rollPageYear', () => {
+  const page = (...dates: string[]): LogEntryRow[] => dates.map((date, i) => ({
+    id: `logbook/p028/${String(i + 1).padStart(3, '0')}`, pageId: 'logbook/p028', seq: i + 1,
+    date, time: null, latitude: null, longitude: null, rawPosition: null, placeName: null,
+    heading: null, wind: null, baro: null, engineHours: null, remark: null,
+    fixConfidence: 'transcribed' as const, remarkConfidence: 'transcribed' as const,
+  }));
+
+  it('rolls the December head back a year when the sheet crosses New Year', () => {
+    // Page 28 opens on 30 December and closes three weeks into January. pageYear
+    // read 2000 off `5/1/00` and gave it to the December rows too.
+    const out = rollPageYear(page('2000-12-30', '2000-12-31', '2000-01-05', '2000-01-20'));
+    expect(out.map((e) => e.date))
+      .toEqual(['1999-12-30', '1999-12-31', '2000-01-05', '2000-01-20']);
+  });
+
+  it('leaves a page alone when the roll would not make it coherent', () => {
+    // Page 27's shape. It steps back across the same boundary, but two of its
+    // cells are misread rather than the year having rolled — its December tail
+    // proves it never left 1999. Rolling the head would move three correct rows
+    // into 1998 and still leave the page out of order.
+    const dates = ['1999-12-19', '1999-01-14', '1999-01-04', '1999-12-21'];
+    expect(rollPageYear(page(...dates)).map((e) => e.date)).toEqual(dates);
+  });
+
+  it('leaves a page alone when both years are already written on it', () => {
+    const dates = ['2001-12-23', '2002-01-03', '2002-02-26'];
+    expect(rollPageYear(page(...dates)).map((e) => e.date)).toEqual(dates);
+  });
+
+  it('does not treat any backwards step as a rollover', () => {
+    // Only December into January is the turn of a year. A step back inside a
+    // year is a misread cell, and inventing a year for it would hide that.
+    const dates = ['2000-05-10', '2000-04-02'];
+    expect(rollPageYear(page(...dates)).map((e) => e.date)).toEqual(dates);
   });
 });
 

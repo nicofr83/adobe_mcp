@@ -363,7 +363,39 @@ export function toLogEntries(
     lastDate = entry.date;
     out.push(entry);
   });
-  return out;
+  return rollPageYear(out);
+}
+
+/**
+ * A sheet that crosses New Year.
+ *
+ * `pageYear` gives one year to a whole page, which is right until the page
+ * itself rolls over: page 28 opens on 30 December and closes three weeks into
+ * January, so its December rows took January's year and the page came out
+ * spanning 361 days. Rows on a page are chronological, so a date stepping
+ * BACKWARDS across a December-to-January boundary is the year turning.
+ *
+ * The roll is applied only if it leaves the whole page non-decreasing, and
+ * withdrawn otherwise. Page 27 steps back across the same boundary and is not a
+ * rollover — two of its cells are misread, and its own December tail proves it
+ * never left 1999. Rolling its head would move three correct rows into 1998 and
+ * still leave the page out of order. A correction that does not make the page
+ * coherent is taken back, the same way an unreachable fix is.
+ */
+export function rollPageYear(entries: readonly LogEntryRow[]): LogEntryRow[] {
+  const kept = [...entries];
+  const turn = kept.findIndex((e, i) => {
+    const next = kept[i + 1];
+    return next !== undefined && e.date > next.date
+      && e.date.slice(5, 7) === '12' && next.date.slice(5, 7) === '01';
+  });
+  if (turn === -1) return kept;
+
+  const rolled = kept.map((e, i) => (i > turn ? e : {
+    ...e, date: `${String(Number(e.date.slice(0, 4)) - 1)}${e.date.slice(4)}`,
+  }));
+  const coherent = rolled.every((e, i) => i === 0 || (rolled[i - 1] as LogEntryRow).date <= e.date);
+  return coherent ? rolled : kept;
 }
 
 export function putLogEntry(db: Database.Database, row: LogEntryRow): void {
