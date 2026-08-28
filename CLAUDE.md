@@ -500,6 +500,14 @@ map, because it is trusted.
   Classic import — **done**: 42 836 of 42 910 photos, 679/679 folders, keyword
   hierarchies intact. 151 photos absent by path (54 real duplicates, 97 to recover
   with `Library > Synchronize Folder`).
+
+  **Re-exported 2026-08-28** after Nicolas reorganised the 1998-2004 hierarchy in
+  Lightroom CC. 4 571 photos changed album — 3 011 pure renames, 653 from albums
+  split, 907 into albums merged. `plan` → `apply` (4 576 of 4 579) → 119 stale
+  folders trashed → Classic catalog rebuilt from scratch (*New Catalog*, *Import*
+  in **Add** mode). Classic now sees **42 841 photos**; the index carries the new
+  album paths and 5 068 photographs with a rating. The order is not optional:
+  the hierarchy descends CC → disk → Classic, and Classic never reads CC itself.
   - `phase_1/extractor`, 99 tests. `npm run plan` writes manifests,
     `npm run sample [limit] [folder]` validates one folder, `npm run apply`
     executes (resumable, `--retry-failed`).
@@ -552,17 +560,16 @@ map, because it is trusted.
   parser fix is re-applied with `npm run reparse` and costs nothing.
 
   `packages/dating` proposes a date and position for the photos of 1998-2003 that
-  have neither, in `work/dating.db`, never in `mcp-index.db`. Measured 2026-08-26,
-  after three mentions over two days became the floor for calling a place a stay:
-  **93 proposals of 1 013 photos** — 31 with a position inside a window under a
-  day, 24 inside a wider one (206 h at worst), 38 with a date and no position.
-  The earlier 584 came from a rule that let a single passing mention date an
-  album, and most of what it dated was wrong.
+  have neither, in `work/dating.db`, never in `mcp-index.db`. Measured 2026-08-28,
+  on the reorganised hierarchy: **56 proposals of 551 photos**. The pool itself
+  shrank — 1 013 photos to 551 — because the albums Nicolas renamed now carry a
+  month and a place where they carried only a year, and the index dates those
+  photographs outright instead of sending them to the pass.
 
-  The other **920 photos are recorded, not dropped**, in a second table
+  The other **495 photos are recorded, not dropped**, in a second table
   `unresolved(photoId, albumPath, reason, createdAt)` written by the same pass:
-  `not-a-stay` 491, `album-not-in-logbook` 346 (Bahamas, Exumas, TCI),
-  `no-place-in-name` 81, `out-of-logbook-period` 2. The reason exists only while
+  `not-a-stay` 237, `album-not-in-logbook` 217 (Bahamas, Exumas, TCI),
+  `no-place-in-name` 30, `out-of-logbook-period` 11. The reason exists only while
   the decision is being taken — an absent proposal reads the same whether the
   album was never reached or the book never named it — so the pass writes it
   down or it is gone. A photo is in exactly one of the two tables: it belongs to
