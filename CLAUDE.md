@@ -174,6 +174,74 @@ Funicula's**: its entries run 9 July 1998 to 24 December 2002 and stop there,
 which is why no album after 2002 brackets against it. The 2003-2004 crossing is
 in the web galleries (`web/2003/*`), not in that book.
 
+## An album is dated from where the boat was, not from what the page called it
+
+Implemented 2026-08-28, which is what the section below had been arguing for
+since the 26th while the code still matched text. `packages/dating/src/places.ts`
+holds a gazetteer — 31 places, each a name, the forms an album writes it in, and
+a bounding box. `windowForAlbum` looks up the album's places, asks `visitsInBox`
+which stays the logbook's own positions record inside those boxes in the album's
+year, and brackets on those.
+
+It is **world knowledge, written down on purpose**, and it is the only such
+table in the project: the boxes say where Sainte-Lucie is, the logbook alone
+says when the boat was there. Nothing derives it from the data, and nothing should.
+
+Four rules decide the verdict, and each earned its place on a real album:
+
+- **Three fixes inside the box is a stay.** Not a count of days — eleven fixes
+  across the Caicos bank on 14 March 2002 are one day and the whole album. Two
+  fixes at Sainte-Lucie in August, against five in July, are the boat going by,
+  and letting them stand as a rival stay turns an album that brackets cleanly
+  into a question nobody needs to answer.
+- **Every named place must pin down exactly one stay.** `2002-01 Venezuela -
+  Martinique` has a Venezuelan stay and a single Martinique fix; bracketing on
+  the half that answered would date the album to a stay that is not the crossing
+  it is named for. Refused as `not-a-stay`.
+- **A passage spans both boxes.** `2002-05-BVI - Turk and Caicos` runs from the
+  first BVI fix to the last Caicos one, tighter than either box alone.
+- **More than one stay is a question, not a failure.** It comes back as
+  `several-visits` carrying the candidates, and a person answers it.
+
+Measured on the reorganised hierarchy: **68 proposals, 484 in doubt**, of which
+242 arrive with their options. Text matching gave 56 and 495, and dated
+`2000-09-Union-les Grenadines` to 2-4 July when the positions say 22 July to
+11 August.
+
+`place-not-on-track` is the verdict for the Maldives and for `voyage en france
+et Portugal`: the place is named, it is located, and Funiculi Funicula never
+sailed into its box. That is a different problem from an album naming nowhere,
+and it needs a different person to solve it.
+
+## Choosing a stay, and the annotation that records it
+
+`target.type: 'album'` was added to `data/annotations/` for this. A `dating`
+annotation on an album carrying `value: {from, to}` is read by `windowForAlbum`
+**before anything is computed and overrules all of it**, the year filter
+included — whoever looked at the photographs knows things the album name does
+not say, and the pass asked them precisely because it could not tell.
+
+The album is the right target because the ambiguity is the album's. Writing the
+same choice onto each of a hundred and ten photographs would repeat it without
+adding anything, and would survive the album's membership changing rather less
+well.
+
+## The dating store is rebuilt on every pass, and now actually is
+
+`unresolved` held **938 rows against the 495 the pass had just written**, 23 of
+them naming albums the reorganised cloud hierarchy no longer had; `proposals`
+held 86 against 56. The pass upserted row by row and never deleted what it no
+longer reached, so every album that gained a month in its name left its old
+doubts standing — and the review interface showed them as work.
+
+`writeVerdicts` in `packages/dating/src/store.ts` empties both tables inside the
+write transaction. That is safe only because nothing human lives there: a hand
+decision goes to `data/annotations/` and is read back on the next pass. If that
+ever stops being true, this function is where it breaks.
+
+`createdAt` was also left at its first value on update, so a row rewritten today
+still claimed a date from two passes ago and could not be told from a ghost.
+
 ## Dating an album from the logbook
 
 Told by Nicolas on 2026-08-26 and checked against the data the same day. The
@@ -561,15 +629,16 @@ map, because it is trusted.
 
   `packages/dating` proposes a date and position for the photos of 1998-2003 that
   have neither, in `work/dating.db`, never in `mcp-index.db`. Measured 2026-08-28,
-  on the reorganised hierarchy: **56 proposals of 551 photos**. The pool itself
+  on the reorganised hierarchy and with box bracketing: **68 proposals of 552
+  photos**. The pool itself
   shrank — 1 013 photos to 551 — because the albums Nicolas renamed now carry a
   month and a place where they carried only a year, and the index dates those
   photographs outright instead of sending them to the pass.
 
-  The other **495 photos are recorded, not dropped**, in a second table
-  `unresolved(photoId, albumPath, reason, createdAt)` written by the same pass:
-  `not-a-stay` 237, `album-not-in-logbook` 217 (Bahamas, Exumas, TCI),
-  `no-place-in-name` 30, `out-of-logbook-period` 11. The reason exists only while
+  The other **484 photos are recorded, not dropped**, in a second table
+  `unresolved(photoId, albumPath, reason, candidates, createdAt)` written by the
+  same pass: `several-visits` 242, `place-not-on-track` 138, `no-place-in-name`
+  46, `not-a-stay` 46, `out-of-logbook-period` 11. The reason exists only while
   the decision is being taken — an absent proposal reads the same whether the
   album was never reached or the book never named it — so the pass writes it
   down or it is gone. A photo is in exactly one of the two tables: it belongs to

@@ -29,6 +29,15 @@
   .tag { font-size: 11.5px; padding: 1px 7px; border-radius: 999px;
          border: 1px solid var(--line); background: #fff; color: var(--dim); }
   .tag.proposal { color: var(--inference); border-color: #e0c48a; }
+  .tag.ask { color: var(--hand); border-color: #b9a8e8; background: #f6f2ff; }
+  .stays { border: 1px solid #b9a8e8; background: #f6f2ff; border-radius: 4px;
+           padding: 10px 12px; margin-bottom: 14px; }
+  .stays h3 { margin: 0 0 7px; font-size: 13px; color: var(--hand); }
+  .stay { display: inline-flex; align-items: baseline; gap: 8px; margin: 3px 6px 3px 0;
+          border: 1px solid #b9a8e8; background: #fff; border-radius: 3px;
+          padding: 5px 10px; cursor: pointer; font: inherit; }
+  .stay b { font-weight: 600; }
+  .stay small { color: var(--dim); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
   figure { margin: 0; border: 1px solid var(--line); background: #fff; border-radius: 4px;
            overflow: hidden; }
@@ -80,11 +89,12 @@
 
 <script type="module">
 const $ = (s, r = document) => r.querySelector(s);
-const state = { albums: [], album: null, photos: [], evidence: [], picked: new Set() };
+const state = { albums: [], album: null, photos: [], evidence: [], candidates: [], picked: new Set() };
 
 const REASONS = {
-  'not-a-stay': 'the place is named but the boat never stayed',
-  'album-not-in-logbook': 'the logbook never names this place',
+  'several-visits': 'the boat called here more than once — pick the stay',
+  'not-a-stay': 'the boat passed but was too thinly logged to bracket',
+  'place-not-on-track': 'the boat never sailed into this place',
   'no-place-in-name': 'the album name holds no place',
   'out-of-logbook-period': 'outside the years the logbook covers',
 };
@@ -100,7 +110,7 @@ async function loadAlbums() {
       <div class="path">${a.albumPath}</div>
       <div class="tags">
         ${a.proposals ? `<span class="tag proposal">${a.proposals} proposed</span>` : ''}
-        ${a.reasons.map((r) => `<span class="tag" title="${REASONS[r.reason] ?? ''}">${r.reason} ${r.count}</span>`).join('')}
+        ${a.reasons.map((r) => `<span class="tag ${r.reason === 'several-visits' ? 'ask' : ''}" title="${REASONS[r.reason] ?? ''}">${r.reason} ${r.count}</span>`).join('')}
       </div>
     </div>`).join('');
   for (const el of document.querySelectorAll('.album')) {
@@ -116,6 +126,7 @@ async function openAlbum(i, el) {
   state.album = album.albumPath;
   state.photos = data.photos;
   state.evidence = data.evidence;
+  state.candidates = data.candidates ?? [];
   state.picked = new Set();
   render();
 }
@@ -135,8 +146,32 @@ function dateLine(p) {
   return '';
 }
 
+async function reprocess() {
+  const button = $('#reprocess');
+  if (button) { button.disabled = true; button.textContent = 're-running…'; }
+  const out = await (await fetch('/api/reprocess', { method: 'POST' })).json();
+  alert(out.output ?? out.error);
+  const path = state.album;
+  await loadAlbums();
+  const i = state.albums.findIndex((a) => a.albumPath === path);
+  if (i !== -1) await openAlbum(i, document.querySelector(`.album[data-i="${i}"]`));
+}
+
 function render() {
   const picked = state.picked.size;
+  const stays = state.candidates.length === 0 ? '' : `
+    <div class="stays">
+      <h3>The logbook puts the boat here more than once. Which stay is this album?</h3>
+      ${state.candidates.map((c, i) => `
+        <button class="stay" data-stay="${i}">
+          <b>${c.place}</b> ${c.from}${c.to === c.from ? '' : ` → ${c.to}`}
+          <small>${c.fixes} fixes</small>
+        </button>`).join('')}
+      <div class="muted" style="margin-top:6px">
+        Choosing writes one annotation against the album and re-runs the pass over it.
+      </div>
+    </div>`;
+
   const evidence = state.evidence.length === 0 ? '' : `
     <h3 style="font-size:14px;margin:20px 0 0">The log entries these dates came from</h3>
     <table>
@@ -168,6 +203,7 @@ function render() {
           </figcaption>
         </figure>`).join('')}
     </div>
+    ${stays}
     ${evidence}`;
 
   for (const fig of document.querySelectorAll('figure')) {
@@ -182,6 +218,18 @@ function render() {
       state.picked.has(photo.photoId)
         ? state.picked.delete(photo.photoId) : state.picked.add(photo.photoId);
       render();
+    };
+  }
+  for (const button of document.querySelectorAll('.stay')) {
+    button.onclick = async () => {
+      const stay = state.candidates[Number(button.dataset.stay)];
+      const out = await (await fetch('/api/stay', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ album: state.album, from: stay.from, to: stay.to,
+                               note: $('#note')?.value ?? '' }),
+      })).json();
+      if (out.error) { alert(out.error); return; }
+      await reprocess();
     };
   }
   $('#viewer').onclick = () => $('#viewer').close();
@@ -201,14 +249,7 @@ function render() {
     })).json();
     alert(out.error ?? `${out.written} annotations written to data/annotations/`);
   };
-  $('#reprocess').onclick = async (ev) => {
-    ev.target.disabled = true;
-    ev.target.textContent = 're-running…';
-    const out = await (await fetch('/api/reprocess', { method: 'POST' })).json();
-    alert(out.output ?? out.error);
-    await loadAlbums();
-    ev.target.disabled = false;
-  };
+  $('#reprocess').onclick = () => reprocess();
 }
 
 loadAlbums();

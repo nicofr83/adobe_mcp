@@ -40,6 +40,10 @@ CREATE TABLE IF NOT EXISTS unresolved(
   albumPath TEXT NOT NULL,
   -- One of the values of UnresolvedReason in unresolved.ts.
   reason    TEXT NOT NULL,
+  -- JSON array of the stays the album could be, when reason is 'several-visits';
+  -- NULL for every other reason. A doubt that arrives without its options makes
+  -- the reader do the work the pass was meant to have done.
+  candidates TEXT,
   createdAt TEXT NOT NULL
 );
 

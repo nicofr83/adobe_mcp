@@ -13,7 +13,11 @@ export type AnnotationKind = 'correction' | 'addition' | 'arbitration' | 'dating
 
 const KINDS: readonly AnnotationKind[] = ['correction', 'addition', 'arbitration', 'dating'];
 
-const TARGET_TYPES = ['passage', 'log_entry', 'photo', 'page'] as const;
+// `album` settles a whole album at once. `several-visits` is raised against the
+// album — the boat called at the place twice and this album is one of the calls
+// — so that is the thing a person decides about, and writing the same choice
+// onto each of its photographs would repeat it without saying more.
+const TARGET_TYPES = ['passage', 'log_entry', 'photo', 'page', 'album'] as const;
 
 /** Derived from TARGET_TYPES, not hand-written beside it, so the two cannot drift apart. */
 export type TargetType = (typeof TARGET_TYPES)[number];

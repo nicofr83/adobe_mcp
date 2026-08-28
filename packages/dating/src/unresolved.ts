@@ -6,6 +6,7 @@
  * too thin to call a stay. The reason exists only inside the pass, at the
  * moment the decision is taken, so it is written down there or not at all.
  */
+import type { Candidate } from './bracket.ts';
 import type { AlbumPhoto, Proposal } from './propose.ts';
 
 /**
@@ -17,15 +18,22 @@ export type UnresolvedReason =
   | 'no-place-in-name'
   /** The album's years lie outside the logbook's own span, so no entry can ever match. */
   | 'out-of-logbook-period'
-  /** The place is named, and the logbook never mentions it. Bahamas, Exumas, TCI. */
-  | 'album-not-in-logbook'
-  /** Mentioned, but on fewer than three occasions or all on one day — a passage, not a stay. */
-  | 'not-a-stay';
+  /** The place is named and located, and the boat never sailed into its box. The Maldives. */
+  | 'place-not-on-track'
+  /** The boat was there, but too thinly logged to bracket — a fix going by, not a stay. */
+  | 'not-a-stay'
+  /**
+   * The boat called at the place more than once in the album's year, and which
+   * stay this album is belongs to a person. `candidates` carries the options.
+   */
+  | 'several-visits';
 
 export interface Unresolved {
   readonly photoId: string;
   readonly albumPath: string;
   readonly reason: UnresolvedReason;
+  /** The stays this album could be, when the reason is `several-visits`. */
+  readonly candidates: readonly Candidate[] | null;
 }
 
 /**
@@ -39,6 +47,7 @@ export function unresolvedForAlbum(
   photos: readonly AlbumPhoto[],
   proposals: readonly Proposal[],
   reason: UnresolvedReason | null,
+  candidates: readonly Candidate[] | null = null,
 ): Unresolved[] {
   const proposed = new Set(proposals.map((p) => p.photoId));
   const missing = photos.filter((p) => !proposed.has(p.id));
@@ -55,7 +64,7 @@ export function unresolvedForAlbum(
     return [];
   }
 
-  return missing.map((p) => ({ photoId: p.id, albumPath, reason }));
+  return missing.map((p) => ({ photoId: p.id, albumPath, reason, candidates }));
 }
 
 /**

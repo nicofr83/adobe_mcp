@@ -69,10 +69,30 @@ cannot destroy them and an inference can never be mistaken for an EXIF reading.
 
 | Table | Rows | Holds |
 |---|---|---|
-| `proposals` | 93 | date, position, the log entries it was interpolated between, and the width of the bracket |
-| `unresolved` | 920 | why a photograph has none: `not-a-stay`, `album-not-in-logbook`, `no-place-in-name`, `out-of-logbook-period` |
+| `proposals` | 68 | date, position, the log entries it was interpolated between, and the width of the bracket |
+| `unresolved` | 484 | why a photograph has none, and — for `several-visits` — the stays it could be |
 
 A photograph is in one table or the other, never both.
+
+`unresolved.reason` is one of five, measured 2026-08-28:
+
+| Reason | Rows | Means |
+|---|---|---|
+| `several-visits` | 242 | the boat called at the place more than once that year; `candidates` holds the stays |
+| `place-not-on-track` | 138 | the place is located and the boat never sailed into its box — the Maldives, France |
+| `no-place-in-name` | 46 | nothing in the album name names anywhere the gazetteer knows |
+| `not-a-stay` | 46 | the boat was there, logged too thinly to bracket — one or two fixes going by |
+| `out-of-logbook-period` | 11 | the album's years lie outside 1998-2002 |
+
+`candidates` is a JSON array of `{place, from, to, fixes}`, and NULL for every
+reason but `several-visits`. It exists so that a doubt arrives with its options:
+the interface offers the stays as buttons, and choosing one appends a `dating`
+annotation on `target.type: 'album'` which the next pass reads as the window.
+
+**Both tables are emptied and rewritten on every pass.** Upserting row by row
+left 938 rows against the 495 the pass had written, 23 naming albums the cloud
+hierarchy no longer had — a doubt nobody can act on, shown by the interface as
+work.
 
 ---
 

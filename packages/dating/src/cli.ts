@@ -5,6 +5,7 @@ import { readAnnotations } from './annotations.ts';
 import { windowForAlbum } from './bracket.ts';
 import { proposeForAlbum, type AlbumPhoto, type Proposal } from './propose.ts';
 import { DATING_SCHEMA } from './schema.ts';
+import { migrate, writeVerdicts } from './store.ts';
 import { reconcile, unresolvedForAlbum, type Unresolved, type UnresolvedReason } from './unresolved.ts';
 
 const TARGET = process.env['LR_TARGET'] ?? '/Volumes/OWC Envoy Ultra/Pictures/lightroom';
@@ -19,6 +20,7 @@ function proposeDates(): void {
   const documents = new Database(path.join(TARGET, 'work', 'documents.db'), { readonly: true, fileMustExist: true });
   const store = new Database(path.join(TARGET, 'work', 'dating.db'));
   store.exec(DATING_SCHEMA);
+  migrate(store);
   const annotations = readAnnotations(path.join(REPO, 'data', 'annotations'));
 
   try {
@@ -33,29 +35,6 @@ function proposeDates(): void {
         GROUP BY albumPath ORDER BY albumPath`,
     ).all() as { albumPath: string; n: number }[];
 
-    const write = store.prepare(
-      `INSERT INTO proposals(photoId, date, dateSource, latitude, longitude,
-                             positionSource, evidence, spanHours, confidence, createdAt)
-       VALUES (@photoId, @date, @dateSource, @latitude, @longitude,
-               @positionSource, @evidence, @spanHours, @confidence, @createdAt)
-       ON CONFLICT(photoId) DO UPDATE SET
-         date = excluded.date, dateSource = excluded.dateSource,
-         latitude = excluded.latitude, longitude = excluded.longitude,
-         positionSource = excluded.positionSource, evidence = excluded.evidence,
-         spanHours = excluded.spanHours, confidence = excluded.confidence`,
-    );
-    // The two stores must never hold the same photo. A run that gains a
-    // proposal drops its doubt, and a run that loses one drops the proposal —
-    // otherwise a tightened rule leaves last week's answer standing beside the
-    // reason it no longer holds.
-    const clearDoubt = store.prepare('DELETE FROM unresolved WHERE photoId = ?');
-    const clearProposal = store.prepare('DELETE FROM proposals WHERE photoId = ?');
-    const writeUnresolved = store.prepare(
-      `INSERT INTO unresolved(photoId, albumPath, reason, createdAt)
-       VALUES (@photoId, @albumPath, @reason, @createdAt)
-       ON CONFLICT(photoId) DO UPDATE SET
-         albumPath = excluded.albumPath, reason = excluded.reason`,
-    );
     const now = new Date().toISOString();
     let total = 0, unmatched = 0;
 
@@ -66,7 +45,7 @@ function proposeDates(): void {
     const allDoubts: Unresolved[] = [];
 
     for (const album of albums) {
-      const bracket = windowForAlbum(documents, album.albumPath);
+      const bracket = windowForAlbum(documents, album.albumPath, annotations);
       const photos = index.prepare(
         `SELECT cloudAssetId AS id, coalesce(sequence, id) AS ordinal FROM photos
           WHERE albumPath = ? AND ${undated}
@@ -77,7 +56,9 @@ function proposeDates(): void {
       // annotation stands on its own, and proposeForAlbum emits exactly those.
       const proposals = proposeForAlbum(photos, bracket.window, annotations);
       allProposals.push(...proposals);
-      allDoubts.push(...unresolvedForAlbum(album.albumPath, photos, proposals, bracket.reason));
+      allDoubts.push(...unresolvedForAlbum(
+        album.albumPath, photos, proposals, bracket.reason, bracket.candidates,
+      ));
       total += proposals.length;
 
       if (bracket.window === null) {
@@ -92,17 +73,7 @@ function proposeDates(): void {
     }
 
     const doubts = reconcile(allProposals, allDoubts);
-    const run = store.transaction(() => {
-      for (const p of allProposals) {
-        write.run({ ...p, evidence: JSON.stringify(p.evidence), createdAt: now });
-        clearDoubt.run(p.photoId);
-      }
-      for (const d of doubts) {
-        clearProposal.run(d.photoId);
-        writeUnresolved.run({ ...d, createdAt: now });
-      }
-    });
-    run();
+    writeVerdicts(store, allProposals, doubts, now);
 
     const byReason = new Map<UnresolvedReason, number>();
     for (const d of doubts) byReason.set(d.reason, (byReason.get(d.reason) ?? 0) + 1);

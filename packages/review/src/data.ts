@@ -12,9 +12,18 @@ import type BetterSqlite3 from 'better-sqlite3';
 /** The closed set the dating pass may give for having nothing to say. */
 export type Reason =
   | 'not-a-stay'
-  | 'album-not-in-logbook'
+  | 'place-not-on-track'
   | 'no-place-in-name'
-  | 'out-of-logbook-period';
+  | 'out-of-logbook-period'
+  | 'several-visits';
+
+/** One stay an ambiguous album could be. */
+export interface Candidate {
+  readonly place: string;
+  readonly from: string;
+  readonly to: string;
+  readonly fixes: number;
+}
 
 export interface AlbumSummary {
   readonly albumPath: string;
@@ -170,4 +179,18 @@ export function evidenceFor(s: Stores, ids: readonly string[]): EvidenceEntry[] 
     `SELECT id, date, time, latitude, longitude, remark FROM log_entries
       WHERE id IN (${marks}) ORDER BY date, coalesce(time, '00:00')`,
   ).all(...ids) as EvidenceEntry[];
+}
+
+/**
+ * The stays an album could be, when the logbook offers more than one.
+ *
+ * Album-wide rather than per photograph: the ambiguity is the album's, every
+ * photograph in it inherits the same options, and repeating them on each of a
+ * hundred and ten thumbnails would say nothing extra.
+ */
+export function candidatesFor(s: Stores, albumPath: string): Candidate[] {
+  const rows = s.dating.prepare(
+    'SELECT DISTINCT candidates FROM unresolved WHERE albumPath = ? AND candidates IS NOT NULL',
+  ).all(albumPath) as { candidates: string }[];
+  return rows.flatMap((r) => JSON.parse(r.candidates) as Candidate[]);
 }

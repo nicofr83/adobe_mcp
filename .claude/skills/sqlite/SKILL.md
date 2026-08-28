@@ -45,10 +45,10 @@ startAt endAt startLat startLon endLat endLon spanSource`
 
 `proposals` — `photoId date dateSource latitude longitude positionSource
 evidence spanHours confidence createdAt` · `unresolved` — `photoId albumPath
-reason createdAt` · `ocr` — `sha256 text lang blocks createdAt` · `visual` —
+reason candidates createdAt` · `ocr` — `sha256 text lang blocks createdAt` · `visual` —
 `sha256 dhash r g b colorName createdAt`
 
-## Four things that are easy to get wrong
+## Five things that are easy to get wrong
 
 1. **`photos.id` is not stable.** `build-index` deletes the database and mints
    new row ids. Anything crossing a store boundary joins on **`cloudAssetId`**
@@ -60,7 +60,11 @@ reason createdAt` · `ocr` — `sha256 text lang blocks createdAt` · `visual` �
 3. **Positions are degrees and minutes.** `14.43.9N` is 14°43.9′. `log_entries`
    stores them already converted to signed decimal degrees — don't convert twice.
 4. **A photograph is in `proposals` or `unresolved`, never both.** The dating
-   pass reconciles them before writing.
+   pass reconciles them before writing, and empties both tables first — every
+   row you read is from the last run, never a survivor of an earlier one.
+5. **`unresolved.reason` `several-visits` carries `candidates`**, a JSON array
+   of `{place, from, to, fixes}`: the stays the album could be. Every other
+   reason leaves it NULL.
 
 ## Queries worth keeping
 

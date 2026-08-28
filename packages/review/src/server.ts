@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { appendAnnotation, type Annotation } from '../../dating/src/annotations.ts';
-import { albumPhotos, albumsInReview, evidenceFor } from './data.ts';
+import { albumPhotos, albumsInReview, candidatesFor, evidenceFor } from './data.ts';
 
 const TARGET = process.env['LR_TARGET'] ?? '/Volumes/OWC Envoy Ultra/Pictures/lightroom';
 const REPO = process.env['LR_REPO'] ?? path.resolve(import.meta.dirname, '../../..');
@@ -70,6 +70,28 @@ async function readBody(req: http.IncomingMessage): Promise<unknown> {
 }
 
 /**
+ * Writes the stay a person chose for a whole album.
+ *
+ * The album is the target on purpose. `several-visits` is raised against the
+ * album — the boat called at the place twice and this album is one of those
+ * calls — so the album is what the decision is about, and the pass reads it
+ * back as the window to spread the photographs across. Writing the same choice
+ * onto each of a hundred and ten photographs would repeat it without adding
+ * anything, and would survive the album's membership changing rather less well.
+ */
+function writeAlbumStay(albumPath: string, from: string, to: string, note: string): void {
+  const at = new Date().toISOString();
+  appendAnnotation(ANNOTATIONS, {
+    id: `dating_album_${at}`,
+    at,
+    kind: 'dating',
+    target: { type: 'album', id: albumPath },
+    value: { from, to },
+    ...(note === '' ? {} : { note }),
+  });
+}
+
+/**
  * Writes one annotation per photograph, even when the gesture was album-wide.
  *
  * The album is the right unit for the HAND — one cause usually holds up a whole
@@ -111,13 +133,28 @@ const server = http.createServer((req, res) => {
         const album = url.searchParams.get('path') ?? '';
         const photos = albumPhotos(stores, album);
         const ids = [...new Set(photos.flatMap((p) => p.proposal?.evidence ?? []))];
-        return send(res, 200, { album, photos, evidence: evidenceFor(stores, ids) });
+        return send(res, 200, {
+          album, photos,
+          evidence: evidenceFor(stores, ids),
+          candidates: candidatesFor(stores, album),
+        });
       }
       if (req.method === 'GET' && url.pathname === '/img') {
         const file = pathForPhoto(url.searchParams.get('id') ?? '');
         if (file === null || !fs.existsSync(file)) return send(res, 404, { error: 'no such photo' });
         if (url.searchParams.get('full') === '1') return sendFile(res, file, 'image/jpeg');
         return sendFile(res, await thumbnail(file), 'image/jpeg');
+      }
+      if (req.method === 'POST' && url.pathname === '/api/stay') {
+        const body = await readBody(req) as {
+          album?: unknown; from?: unknown; to?: unknown; note?: unknown;
+        };
+        const { album, from, to } = body;
+        if (typeof album !== 'string' || typeof from !== 'string' || typeof to !== 'string') {
+          return send(res, 400, { error: 'a chosen stay needs an album and two days' });
+        }
+        writeAlbumStay(album, from, to, typeof body.note === 'string' ? body.note : '');
+        return send(res, 200, { written: 1 });
       }
       if (req.method === 'POST' && url.pathname === '/api/annotation') {
         const body = await readBody(req) as {

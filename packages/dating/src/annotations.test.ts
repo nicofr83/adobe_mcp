@@ -112,3 +112,25 @@ describe('appendAnnotation', () => {
     expect(() => appendAnnotation(dir, correction)).toThrow(/ann_0001/u);
   });
 });
+
+describe('an album as a target', () => {
+  it('accepts a hand-chosen stay written against the album it settles', () => {
+    // The ambiguity `several-visits` reports is the album's, not any one
+    // photograph's: the boat called at Venezuela twice and this album is one of
+    // the two calls. Writing the same choice onto a hundred and ten photo
+    // targets would say the same thing a hundred and ten times and lose what it
+    // was actually a decision about.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'annotations-album-'));
+    try {
+      const chosen: Annotation = {
+        id: 'a1', at: '2026-08-28T12:00:00Z', kind: 'dating',
+        target: { type: 'album', id: '2000-2001/2001-06 Venezuela 3' },
+        value: { from: '2001-05-31', to: '2001-10-19' },
+      };
+      appendAnnotation(dir, chosen);
+      expect(readAnnotations(dir)).toEqual([chosen]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

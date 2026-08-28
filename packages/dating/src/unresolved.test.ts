@@ -13,11 +13,11 @@ const proposal = (photoId: string): Proposal => ({
 describe('unresolvedForAlbum', () => {
   it('records every photo of an album the logbook never names, with the reason', () => {
     const rows = unresolvedForAlbum(
-      '2002/2002-24 Bahamas', [photo('a', 0), photo('b', 1)], [], 'album-not-in-logbook',
+      '2002/2002-24 Bahamas', [photo('a', 0), photo('b', 1)], [], 'place-not-on-track',
     );
     expect(rows).toEqual([
-      { photoId: 'a', albumPath: '2002/2002-24 Bahamas', reason: 'album-not-in-logbook' },
-      { photoId: 'b', albumPath: '2002/2002-24 Bahamas', reason: 'album-not-in-logbook' },
+      { photoId: 'a', albumPath: '2002/2002-24 Bahamas', reason: 'place-not-on-track', candidates: null },
+      { photoId: 'b', albumPath: '2002/2002-24 Bahamas', reason: 'place-not-on-track', candidates: null },
     ]);
   });
 
@@ -47,7 +47,7 @@ describe('unresolvedForAlbum', () => {
 });
 
 const doubt = (photoId: string, albumPath: string): Unresolved => ({
-  photoId, albumPath, reason: 'not-a-stay',
+  photoId, albumPath, reason: 'not-a-stay', candidates: null,
 });
 
 describe('reconcile', () => {
