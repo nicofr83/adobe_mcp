@@ -530,6 +530,44 @@ days at St Martin on her own. `2002-23 Gigi St Martin` is that stay, and it is
 contemporaneous with `2002-24 TCI`, not with the family's own St Martin stay in
 `2002-20` (23 February → 11 March 2002), which is where text matching put it.
 
+## Trashing the stale folders needs a check afterwards, not just before
+
+`apply` builds the new tree beside the old one, so a renamed album exists twice
+and the old copies have to go. On 2026-08-28 that purge took
+`2000-2001/2000` with it — **30 photographs the current manifest still listed,
+`status: done`, the only copies on disk.** They were recovered whole from
+`/Volumes/OWC Envoy Ultra/.Trashes/501/2000`, which is the only reason this is a
+note and not a loss.
+
+The trash list was computed by diffing the old manifest's folders against the
+new one's. That is the right idea and it is not enough: a leaf name like `2000`
+occurs under more than one parent, and an album can be both renamed and kept.
+
+**The guard is to ask the manifest, after trashing, whether anything it expects
+is gone:**
+
+```bash
+node -e "
+const fs=require('fs'), readline=require('readline');
+const M='/Volumes/OWC Envoy Ultra/Pictures/lightroom/manifests/export.jsonl';
+const rl=readline.createInterface({input:fs.createReadStream(M)});
+let missing=0,total=0;
+rl.on('line',l=>{ if(!l.trim())return; const r=JSON.parse(l);
+  if(!r.targetPath)return; total++; if(!fs.existsSync(r.targetPath)) missing++; });
+rl.on('close',()=>console.log(total,'expected,',missing,'missing'));
+"
+```
+
+**62 is the expected figure**, not zero: those carry `status: skipped-missing` in
+`progress.jsonl` — originals the cloud has never downloaded, under
+`_root/Nico Iphone` (60) and `_root/all pics` (2). Anything above that, cross it
+against `progress.jsonl`: a missing file whose status is `done` was exported and
+then destroyed, and it is in the volume's trash until that is emptied.
+
+Note also that `progress.jsonl`'s `bytes` is the **source** size, before metadata
+embedding. It is not a checksum for the exported file and cannot verify one —
+392 of 400 untouched files differ from it. To check a restored file, decode it.
+
 ## Backups — the one thing that costs money to lose
 
 `work/documents.db` holds `page_replies`: 205 model readings of the 155 scanned
