@@ -208,6 +208,18 @@ Measured on the reorganised hierarchy: **68 proposals, 484 in doubt**, of which
 `2000-09-Union-les Grenadines` to 2-4 July when the positions say 22 July to
 11 August.
 
+**Nicolas then dated 728 photographs by hand through the review interface, on
+2026-08-28, leaving 30.** So the figures above are what the machine reaches on
+its own, and are worth keeping for that reason; the store now holds 521
+proposals, every one of them `manual`, and the only album still undated is
+`2000-2001/2000` — the bare-year pile.
+
+A hand dating replaces the window rather than narrowing it: the album lands on
+one day instead of spreading across the stay, and only 37 photographs still
+carry an interpolated position. That is the trade he chose, twice knowingly —
+`2000-06 BVI` reads 10 June against 25 positions putting the boat in the British
+Virgins from 21 February to 8 April, and it stands.
+
 `place-not-on-track` is the verdict for the Maldives and for `voyage en france
 et Portugal`: the place is named, it is located, and Funiculi Funicula never
 sailed into its box. That is a different problem from an album naming nowhere,
@@ -629,16 +641,19 @@ map, because it is trusted.
 
   `packages/dating` proposes a date and position for the photos of 1998-2003 that
   have neither, in `work/dating.db`, never in `mcp-index.db`. Measured 2026-08-28,
-  on the reorganised hierarchy and with box bracketing: **68 proposals of 552
-  photos**. The pool itself
+  after box bracketing and Nicolas's own review pass: **521 proposals of 552
+  photos, 30 left**. Box bracketing alone reached 68; the rest are hand datings
+  read back from `data/annotations/`. The pool itself
   shrank — 1 013 photos to 551 — because the albums Nicolas renamed now carry a
   month and a place where they carried only a year, and the index dates those
   photographs outright instead of sending them to the pass.
 
-  The other **484 photos are recorded, not dropped**, in a second table
+  What has no date is recorded, not dropped, in a second table
   `unresolved(photoId, albumPath, reason, candidates, createdAt)` written by the
-  same pass: `several-visits` 242, `place-not-on-track` 138, `no-place-in-name`
-  46, `not-a-stay` 46, `out-of-logbook-period` 11. The reason exists only while
+  same pass. Before the review pass it held 484 — `several-visits` 242,
+  `place-not-on-track` 138, `no-place-in-name` 46, `not-a-stay` 46,
+  `out-of-logbook-period` 11 — and it now holds 30, all `no-place-in-name`.
+  The reason exists only while
   the decision is being taken — an absent proposal reads the same whether the
   album was never reached or the book never named it — so the pass writes it
   down or it is gone. A photo is in exactly one of the two tables: it belongs to
