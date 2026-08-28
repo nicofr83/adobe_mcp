@@ -36,7 +36,7 @@ function proposeDates(): void {
     ).all() as { albumPath: string; n: number }[];
 
     const now = new Date().toISOString();
-    let total = 0, unmatched = 0;
+    let total = 0;
 
     // Collected across every album before anything is written: a photo sits in
     // as many as four albums, and its verdict is the best one any of them
@@ -62,7 +62,6 @@ function proposeDates(): void {
       total += proposals.length;
 
       if (bracket.window === null) {
-        unmatched += album.n;
         const hand = proposals.length > 0 ? `, ${proposals.length} hand-dated` : '';
         process.stdout.write(
           `  ${album.albumPath}: ${bracket.reason} (${album.n} photos${hand})\n`,
@@ -78,7 +77,14 @@ function proposeDates(): void {
     const byReason = new Map<UnresolvedReason, number>();
     for (const d of doubts) byReason.set(d.reason, (byReason.get(d.reason) ?? 0) + 1);
 
-    process.stdout.write(`\n${total} proposals written, ${unmatched} photos with no window\n`);
+    // The count that matters is what is still undated, which is `doubts` —
+    // not the photos whose album failed to bracket. Those two diverge as soon
+    // as a hand dating stands in for a window: 484 albums-worth of photographs
+    // had no window and 30 of them ended the run without a date.
+    const byHand = allProposals.filter((p) => p.confidence === 'manual').length;
+    process.stdout.write(
+      `\n${total} proposals written (${byHand} by hand), ${doubts.length} still undated\n`,
+    );
     for (const [reason, n] of [...byReason].sort((a, b) => b[1] - a[1])) {
       process.stdout.write(`  ${reason}: ${n}\n`);
     }
