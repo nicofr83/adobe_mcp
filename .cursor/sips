@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Linux stand-in for macOS sips(1), backed by Python/Pillow.
+#
+# adobe_mcp targets macOS, where the project shells out to `sips` (ImageIO) to
+# downscale and transcode photos:
+#   packages/photo-index/src/tools/image.ts  (the get_image MCP tool)
+#   packages/review/src/server.ts            (review-interface thumbnails)
+#
+# A Cloud Agent runs on Linux, which has no sips, so this shim reproduces the
+# exact flag set those two call sites use:
+#   sips -s format jpeg -s formatOptions <q> -Z <edge> <input> --out <output>
+#   sips -Z <edge> -s format jpeg <input> --out <output>
+#
+# Pillow (not ImageMagick) does the work: it decodes leniently, the way ImageIO
+# does, which the project relies on. Only the flags above are handled; anything
+# else is ignored so the common case keeps working.
+set -euo pipefail
+
+edge=""
+quality="82"
+out=""
+inputs=()
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -Z) edge="$2"; shift 2 ;;
+    -z) h="$2"; w="$3"; edge=$(( h > w ? h : w )); shift 3 ;;   # -z <height> <width>
+    -s) [[ "$2" == "formatOptions" ]] && quality="$3"; shift 3 ;;
+    --out) out="$2"; shift 2 ;;
+    -*) shift; [[ $# -gt 0 && "$1" != -* ]] && shift || true ;;  # ignore unknown flag (+value)
+    *) inputs+=("$1"); shift ;;
+  esac
+done
+
+if [[ -z "$out" || ${#inputs[@]} -eq 0 ]]; then
+  echo "sips (linux shim): need an input and --out" >&2
+  exit 1
+fi
+
+SIPS_SRC="${inputs[0]}" SIPS_OUT="$out" SIPS_EDGE="$edge" SIPS_Q="$quality" python3 - <<'PY'
+import os
+from PIL import Image, ImageFile
+
+ImageFile.LOAD_TRUNCATED_IMAGES = True  # match ImageIO's lenient decode
+
+src = os.environ["SIPS_SRC"]
+out = os.environ["SIPS_OUT"]
+edge = os.environ.get("SIPS_EDGE") or ""
+quality = int(os.environ.get("SIPS_Q") or "82")
+
+im = Image.open(src)
+im.load()
+if im.mode not in ("RGB", "L"):
+    im = im.convert("RGB")
+
+if edge:
+    e = int(edge)
+    w, h = im.size
+    m = max(w, h)
+    if m > 0:
+        scale = e / m  # sips -Z sets the longest edge to <edge>, preserving aspect
+        im = im.resize((max(1, round(w * scale)), max(1, round(h * scale))))
+
+im.save(out, "JPEG", quality=quality)
+PY

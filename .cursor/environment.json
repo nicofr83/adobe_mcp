@@ -1,0 +1,4 @@
+{
+  "name": "adobe_mcp",
+  "install": "bash .cursor/install.sh"
+}
